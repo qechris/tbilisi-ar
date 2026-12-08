@@ -39,12 +39,10 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
 
 <div id="start">
   <h1>Tbilisi Metro<br>X-Ray</h1>
-  <p>Point your phone at the ground. See the tunnels, stations and trains under your feet.</p>
   <div class="lines"><span><i class="dot" style="background:var(--red)"></i>Akhmeteli–Varketili</span><span><i class="dot" style="background:var(--green)"></i>Saburtalo</span></div>
   <button class="go" id="bAR">Start AR</button>
-  <button class="ghost" id="bDemo">Demo mode (no camera, drag to look)</button>
+  <button class="ghost" id="bDemo">Demo</button>
   <div id="err"></div>
-  <p class="note">Needs camera, location and motion access. Must be opened over https.</p>
 </div>
 
 <div class="hud top hide" id="top">
@@ -60,7 +58,6 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
     <div id="near" style="font-size:14px;margin-top:4px;opacity:.9"></div>
     <div class="row"><span>Depth ×</span><input id="depth" type="range" min="1" max="4" step="0.25" value="1"><span id="depthV">1×</span></div>
     <div class="row"><span>Compass fix</span><input id="nudge" type="range" min="-40" max="40" step="1" value="0"><span id="nudgeV">0°</span></div>
-    <div class="note">Trains are placed from the typical timetable (no public live feed for the metro). Depths are estimates.</div>
   </div>
 </div>
 
@@ -191,7 +188,7 @@ const euler=new THREE.Euler(), q0=new THREE.Quaternion(), q1=new THREE.Quaternio
 function onOri(e,abs){
   if(e.alpha==null)return;
   let alpha=e.alpha;
-  if(e.webkitCompassHeading!=null){const want=360-e.webkitCompassHeading; alphaOff=want-e.alpha; haveAbs=true;}
+  if(e.webkitCompassHeading!=null){const want=360-e.webkitCompassHeading-e.alpha; if(!haveAbs)alphaOff=want; else{let d=((want-alphaOff)%360+540)%360-180; alphaOff+=d*0.05;} haveAbs=true;}
   if(abs){haveAbs=true; alphaOff=0;}
   alpha=e.alpha+(e.webkitCompassHeading!=null?alphaOff:0)-nudge;
   const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
@@ -238,7 +235,7 @@ const rc=$('radar').getContext('2d');
 function bearing(dx,dz){return (Math.atan2(dx,-dz)*180/Math.PI+360)%360;}
 const compass=d=>['N','NE','E','SE','S','SW','W','NW'][Math.round(d/45)%8];
 const fmtD=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km';
-let lastHud=0;
+let lastHud=0,lastT=performance.now();
 function hud(sec,heading,allTrains){
   const hh=Math.floor(sec/3600),mm=Math.floor(sec%3600/60);
   $('cClock').textContent=`Tbilisi ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
@@ -280,7 +277,8 @@ function loop(){
   if(!origin)return;
   cam.position.set(user.x,1.6,user.z);
   if(demo){cam.quaternion.setFromEuler(new THREE.Euler(pitch,-yaw,0,'YXZ'));}
-  else if(devQ){cam.quaternion.slerp(targetQ,.25);}
+  else if(devQ){const now=performance.now(),dt=Math.min(.1,(now-lastT)/1000); const ang=cam.quaternion.angleTo(targetQ); const k=1-Math.exp(-dt*(ang>0.35?14:5)); cam.quaternion.slerp(targetQ,k);}
+  lastT=performance.now();
   const ring=world.getObjectByName('ring'); if(ring)ring.position.set(user.x,0,user.z);
   const sec=tbilisiSec(Date.now());
   const all=[]; for(const L of LINES)for(const t of trains(L,sec))all.push({...t,L});
