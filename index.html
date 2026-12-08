@@ -164,15 +164,26 @@ const labels=[];
 function build(){
   scene.remove(world); world=new THREE.Group(); scene.add(world); labels.length=0;
   for(const L of LINES){
-    const y=-L.depth*depthMul, mat=new THREE.MeshLambertMaterial({color:L.color,emissive:L.color,emissiveIntensity:.35,transparent:true,opacity:.9});
+    // Tunnels and stations are see-through shells so the trains inside stay visible; a solid floor strip keeps the line readable from far off.
+    const y=-L.depth*depthMul;
+    const shell=new THREE.MeshLambertMaterial({color:L.color,emissive:L.color,emissiveIntensity:.4,transparent:true,opacity:.13,depthWrite:false,side:THREE.DoubleSide});
+    const floor=new THREE.MeshLambertMaterial({color:L.color,emissive:L.color,emissiveIntensity:.55});
+    const edge=new THREE.MeshBasicMaterial({color:L.color,transparent:true,opacity:.7});
     for(let i=1;i<L.p.length;i++){
-      const a=L.p[i-1],b=L.p[i],len=Math.hypot(b.x-a.x,b.z-a.z);
-      const m=new THREE.Mesh(new THREE.BoxGeometry(7,6,len),mat);
-      m.position.set((a.x+b.x)/2,y,(a.z+b.z)/2); m.rotation.y=Math.atan2(b.x-a.x,b.z-a.z); world.add(m);
+      const a=L.p[i-1],b=L.p[i],len=Math.hypot(b.x-a.x,b.z-a.z), seg=new THREE.Group();
+      seg.add(new THREE.Mesh(new THREE.BoxGeometry(10,9,len),shell));
+      const f=new THREE.Mesh(new THREE.BoxGeometry(10,.6,len),floor); f.position.y=-4.2; seg.add(f);
+      for(const x of [-5,5]){const e=new THREE.Mesh(new THREE.BoxGeometry(.35,.35,len),edge); e.position.set(x,4.5,0); seg.add(e);}
+      seg.position.set((a.x+b.x)/2,y,(a.z+b.z)/2); seg.rotation.y=Math.atan2(b.x-a.x,b.z-a.z); world.add(seg);
     }
+    const stShell=new THREE.MeshLambertMaterial({color:0xffffff,emissive:L.color,emissiveIntensity:.5,transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide});
+    const plat=new THREE.MeshLambertMaterial({color:0xf2f2f2,emissive:L.color,emissiveIntensity:.35});
     L.p.forEach((p,i)=>{
-      const st=new THREE.Mesh(new THREE.BoxGeometry(16,9,100),new THREE.MeshLambertMaterial({color:0xffffff,emissive:L.color,emissiveIntensity:.5}));
-      const a=atChain(L,L.c[i]); st.position.set(p.x,y,p.z); st.rotation.y=a.ang; world.add(st);
+      const a=atChain(L,L.c[i]), st=new THREE.Group();
+      st.add(new THREE.Mesh(new THREE.BoxGeometry(18,11,100),stShell));
+      for(const x of [-6.5,6.5]){const pl=new THREE.Mesh(new THREE.BoxGeometry(4,1.4,100),plat); pl.position.set(x,-3.6,0); st.add(pl);}
+      const f=new THREE.Mesh(new THREE.BoxGeometry(9,.6,100),floor); f.position.y=-4.2; st.add(f);
+      st.position.set(p.x,y,p.z); st.rotation.y=a.ang; world.add(st);
       const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p.x,y,p.z),new THREE.Vector3(p.x,0,p.z)]);
       const ln=new THREE.Line(g,new THREE.LineDashedMaterial({color:L.color,dashSize:3,gapSize:3})); ln.computeLineDistances(); world.add(ln);
       const lb=label(L.st[i][0],L.css); lb.position.set(p.x,y+14,p.z); world.add(lb); labels.push(lb);
