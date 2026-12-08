@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Tbilisi Metro X-Ray</title>
+<style>
+:root{--red:#e8333a;--green:#2fb36b;--ink:#f4f1ea;--glass:rgba(14,16,20,.72)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#07090c;color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+#cam,#gl{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#gl{touch-action:none}
+.hud{position:fixed;left:0;right:0;padding:10px max(12px,env(safe-area-inset-left));pointer-events:none}
+.top{top:0;padding-top:max(10px,env(safe-area-inset-top));display:flex;gap:8px;flex-wrap:wrap}
+.chip{background:var(--glass);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap}
+.bot{bottom:0;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.card{background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:16px;padding:12px 14px;pointer-events:auto}
+.big{font-size:22px;font-weight:700;line-height:1.15}
+.row{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:14px}
+.row input{flex:1;accent-color:#fff}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.note{font-size:12px;opacity:.7;margin-top:6px}
+#radar{position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 44px);width:130px;height:130px;border-radius:50%;background:var(--glass);pointer-events:none}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;padding:28px;gap:14px;background:radial-gradient(120% 80% at 50% 100%,#1b0d10 0%,#07090c 60%);z-index:5}
+#start h1{font-size:40px;line-height:1.02;margin:0 0 4px}
+#start p{margin:0;opacity:.85;max-width:34ch}
+button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18px;min-height:48px;cursor:pointer}
+.go{background:var(--ink);color:#111}
+.ghost{background:transparent;color:var(--ink);border:1.5px solid rgba(255,255,255,.35)}
+.lines{display:flex;gap:16px;font-size:14px;opacity:.9}
+#err{color:#ff8b8b;font-size:14px;min-height:1em}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<video id="cam" playsinline autoplay muted></video>
+<canvas id="gl"></canvas>
+
+<div id="start">
+  <h1>Tbilisi Metro<br>X-Ray</h1>
+  <p>Point your phone at the ground. See the tunnels, stations and trains under your feet.</p>
+  <div class="lines"><span><i class="dot" style="background:var(--red)"></i>Akhmeteli–Varketili</span><span><i class="dot" style="background:var(--green)"></i>Saburtalo</span></div>
+  <button class="go" id="bAR">Start AR</button>
+  <button class="ghost" id="bDemo">Demo mode (no camera, drag to look)</button>
+  <div id="err"></div>
+  <p class="note">Needs camera, location and motion access. Must be opened over https.</p>
+</div>
+
+<div class="hud top hide" id="top">
+  <span class="chip" id="cClock">--:--</span>
+  <span class="chip" id="cGps">GPS …</span>
+  <span class="chip" id="cHead">Heading …</span>
+</div>
+<canvas id="radar" class="hide" width="260" height="260"></canvas>
+
+<div class="hud bot hide" id="bot">
+  <div class="card">
+    <div class="big" id="under">Finding the nearest line…</div>
+    <div id="near" style="font-size:14px;margin-top:4px;opacity:.9"></div>
+    <div class="row"><span>Depth ×</span><input id="depth" type="range" min="1" max="4" step="0.25" value="1"><span id="depthV">1×</span></div>
+    <div class="row"><span>Compass fix</span><input id="nudge" type="range" min="-40" max="40" step="1" value="0"><span id="nudgeV">0°</span></div>
+    <div class="note">Trains are placed from the typical timetable (no public live feed for the metro). Depths are estimates.</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+// ---------- DATA (station coords from Wikipedia infoboxes; 300 Aragveli approximated) ----------
+const L1 = {name:'Akhmeteli–Varketili',color:0xe8333a,css:'#e8333a',peak:3.5,off:6,late:9,depth:35,st:[
+ ['Akhmeteli Theatre',41.791762,44.815913],['Sarajishvili',41.78315,44.799053],['Guramishvili',41.775009,44.79511],
+ ['Ghrmaghele',41.765543,44.789869],['Didube',41.74987,44.780047],['Gotsiridze',41.742519,44.784554],
+ ['Nadzaladevi',41.730094,44.796222],['Station Square 1',41.722627,44.797493],['Marjanishvili',41.709625,44.797981],
+ ['Rustaveli',41.70361,44.79],['Liberty Square',41.69472,44.79972],['Avlabari',41.692335,44.815094],
+ ['300 Aragveli',41.6889,44.8290],['Isani',41.68655,44.840929],['Samgori',41.685621,44.854474],['Varketili',41.691101,44.870428]]};
+const L2 = {name:'Saburtalo',color:0x2fb36b,css:'#2fb36b',peak:5,off:8,late:12,depth:30,st:[
+ ['Station Square 2',41.722627,44.797493],['Tsereteli',41.7277,44.787928],['Technical University',41.718335,44.778138],
+ ['Medical University',41.72722,44.7625],['Delisi',41.7254,44.74624],['Vazha-Pshavela',41.72417,44.73083],['State University',41.72278,44.7175]]};
+const LINES=[L1,L2];
+const SPEED=12.5, DWELL=25, TRAIN_LEN=80; // m/s avg running, s dwell, m
+
+// ---------- GEO ----------
+let origin=null; // {lat,lon}
+const enu=(lat,lon)=>({x:(lon-origin.lon)*Math.cos(origin.lat*Math.PI/180)*111320, z:-(lat-origin.lat)*110540});
+function prepLines(){
+  for(const L of LINES){
+    L.p=L.st.map(s=>enu(s[1],s[2])); L.c=[0];
+    for(let i=1;i<L.p.length;i++) L.c.push(L.c[i-1]+Math.hypot(L.p[i].x-L.p[i-1].x,L.p[i].z-L.p[i-1].z));
+    L.len=L.c[L.c.length-1];
+    L.trip=L.len/SPEED+DWELL*(L.p.length-2);
+  }
+}
+function atChain(L,s){ // point + heading on line at chainage s
+  let i=1; while(i<L.c.length-1&&L.c[i]<s)i++;
+  const a=L.p[i-1],b=L.p[i],f=Math.min(1,Math.max(0,(s-L.c[i-1])/(L.c[i]-L.c[i-1]||1)));
+  return {x:a.x+(b.x-a.x)*f,z:a.z+(b.z-a.z)*f,ang:Math.atan2(b.x-a.x,b.z-a.z)};
+}
+function nearestOnLine(L,x,z){
+  let best={d:1e9,s:0};
+  for(let i=1;i<L.p.length;i++){
+    const a=L.p[i-1],b=L.p[i],dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz;
+    const f=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/l2));
+    const d=Math.hypot(a.x+dx*f-x,a.z+dz*f-z);
+    if(d<best.d)best={d,s:L.c[i-1]+f*(L.c[i]-L.c[i-1])};
+  }
+  return best;
+}
+
+// ---------- SCHEDULE (Tbilisi local time, estimated) ----------
+function tbilisiSec(ms){
+  const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tbilisi',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms));
+  const g=t=>+p.find(q=>q.type===t).value; return g('hour')*3600+g('minute')*60+g('second')+(ms%1000)/1000;
+}
+function headway(L,sec){const h=sec/3600; if((h>=8&&h<10)||(h>=17&&h<20))return L.peak*60; if(h>=22)return L.late*60; return L.off*60;}
+function chainFromRun(L,t){ // t seconds since leaving first terminus (forward dir)
+  for(let i=1;i<L.p.length;i++){
+    const run=(L.c[i]-L.c[i-1])/SPEED;
+    if(t<run)return L.c[i-1]+t*SPEED; t-=run;
+    if(i<L.p.length-1){ if(t<DWELL)return L.c[i]; t-=DWELL; }
+  }
+  return null;
+}
+function trains(L,sec){ // [{s,dir}]
+  const out=[], START=6*3600, LAST=23.5*3600;
+  for(const dir of [0,1]){
+    let t=START+(dir?90:0);
+    while(t<=Math.min(sec,LAST)){
+      const el=sec-t;
+      if(el>=0&&el<L.trip){const c=chainFromRun(L,el); if(c!=null)out.push({s:dir?L.len-c:c,dir});}
+      t+=headway(L,t);
+    }
+  }
+  return out;
+}
+
+// ---------- THREE ----------
+const cv=document.getElementById('gl');
+const R=new THREE.WebGLRenderer({canvas:cv,alpha:true,antialias:true});
+R.setPixelRatio(Math.min(2,devicePixelRatio));
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(62,1,0.5,40000);
+scene.add(new THREE.AmbientLight(0xffffff,0.75));
+const sun=new THREE.DirectionalLight(0xffffff,0.6); sun.position.set(1,3,2); scene.add(sun);
+let world=new THREE.Group(); scene.add(world);
+const trainMeshes=[]; let depthMul=1;
+
+function label(text,css){
+  const c=document.createElement('canvas'),x=c.getContext('2d'),f=44;
+  x.font=`700 ${f}px system-ui,sans-serif`; const w=x.measureText(text).width+40;
+  c.width=w;c.height=f+30; x.font=`700 ${f}px system-ui,sans-serif`;
+  x.fillStyle='rgba(10,12,16,.82)'; x.beginPath(); x.roundRect?x.roundRect(0,0,w,c.height,22):x.rect(0,0,w,c.height); x.fill();
+  x.fillStyle=css; x.fillRect(0,0,10,c.height);
+  x.fillStyle='#fff'; x.textBaseline='middle'; x.fillText(text,24,c.height/2+2);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));
+  s.userData.aspect=w/c.height; s.renderOrder=10; return s;
+}
+const labels=[];
+function build(){
+  scene.remove(world); world=new THREE.Group(); scene.add(world); labels.length=0;
+  for(const L of LINES){
+    const y=-L.depth*depthMul, mat=new THREE.MeshLambertMaterial({color:L.color,emissive:L.color,emissiveIntensity:.35,transparent:true,opacity:.9});
+    for(let i=1;i<L.p.length;i++){
+      const a=L.p[i-1],b=L.p[i],len=Math.hypot(b.x-a.x,b.z-a.z);
+      const m=new THREE.Mesh(new THREE.BoxGeometry(7,6,len),mat);
+      m.position.set((a.x+b.x)/2,y,(a.z+b.z)/2); m.rotation.y=Math.atan2(b.x-a.x,b.z-a.z); world.add(m);
+    }
+    L.p.forEach((p,i)=>{
+      const st=new THREE.Mesh(new THREE.BoxGeometry(16,9,100),new THREE.MeshLambertMaterial({color:0xffffff,emissive:L.color,emissiveIntensity:.5}));
+      const a=atChain(L,L.c[i]); st.position.set(p.x,y,p.z); st.rotation.y=a.ang; world.add(st);
+      const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p.x,y,p.z),new THREE.Vector3(p.x,0,p.z)]);
+      const ln=new THREE.Line(g,new THREE.LineDashedMaterial({color:L.color,dashSize:3,gapSize:3})); ln.computeLineDistances(); world.add(ln);
+      const lb=label(L.st[i][0],L.css); lb.position.set(p.x,y+14,p.z); world.add(lb); labels.push(lb);
+    });
+  }
+  // ground ring around user for scale
+  const ring=new THREE.Mesh(new THREE.RingGeometry(9.6,10,64),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.35,side:THREE.DoubleSide}));
+  ring.rotation.x=-Math.PI/2; ring.name='ring'; world.add(ring);
+}
+function trainMesh(){
+  const g=new THREE.Group();
+  const body=new THREE.Mesh(new THREE.BoxGeometry(9,8,TRAIN_LEN),new THREE.MeshLambertMaterial({color:0xfff3c4,emissive:0xffd54a,emissiveIntensity:.9}));
+  const nose=new THREE.Mesh(new THREE.BoxGeometry(9.5,8.5,6),new THREE.MeshBasicMaterial({color:0xffffff})); nose.position.z=TRAIN_LEN/2;
+  g.add(body,nose); scene.add(g); return g;
+}
+
+// ---------- ORIENTATION ----------
+const user={x:0,z:0,acc:null};
+let demo=false, alphaOff=0, haveAbs=false, nudge=0, devQ=null;
+const euler=new THREE.Euler(), q0=new THREE.Quaternion(), q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)), zee=new THREE.Vector3(0,0,1), targetQ=new THREE.Quaternion();
+function onOri(e,abs){
+  if(e.alpha==null)return;
+  let alpha=e.alpha;
+  if(e.webkitCompassHeading!=null){const want=360-e.webkitCompassHeading; alphaOff=want-e.alpha; haveAbs=true;}
+  if(abs){haveAbs=true; alphaOff=0;}
+  alpha=e.alpha+(e.webkitCompassHeading!=null?alphaOff:0)-nudge;
+  const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;
+  euler.set(e.beta*Math.PI/180,alpha*Math.PI/180,-e.gamma*Math.PI/180,'YXZ');
+  targetQ.setFromEuler(euler); targetQ.multiply(q1); targetQ.multiply(q0.setFromAxisAngle(zee,-so*Math.PI/180)); devQ=true;
+}
+// demo drag
+let yaw=0,pitch=-0.9,drag=null;
+cv.addEventListener('pointerdown',e=>{if(demo)drag={x:e.clientX,y:e.clientY,yaw,pitch}});
+addEventListener('pointermove',e=>{if(drag){yaw=drag.yaw+(e.clientX-drag.x)*.005;pitch=Math.max(-1.5,Math.min(.6,drag.pitch+(e.clientY-drag.y)*.005));}});
+addEventListener('pointerup',()=>drag=null);
+
+// ---------- START ----------
+const $=id=>document.getElementById(id), err=$('err');
+function show(){['top','bot','radar'].forEach(i=>$(i).classList.remove('hide'));$('start').classList.add('hide');}
+async function startAR(){
+  err.textContent='';
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){
+      const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted')throw new Error('Motion access was refused.');
+    }
+    if(!navigator.geolocation)throw new Error('No location on this device.');
+    if(!navigator.mediaDevices||!isSecureContext)throw new Error('Open this page over https (e.g. GitHub Pages) to use the camera.');
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    $('cam').srcObject=stream;
+  }catch(e){err.textContent=(e.message||e)+' Try demo mode.';return;}
+  if('ondeviceorientationabsolute' in window) addEventListener('deviceorientationabsolute',e=>onOri(e,true));
+  else addEventListener('deviceorientation',e=>onOri(e,false));
+  navigator.geolocation.watchPosition(p=>{
+    if(!origin){origin={lat:p.coords.latitude,lon:p.coords.longitude};prepLines();build();}
+    Object.assign(user,enu(p.coords.latitude,p.coords.longitude)); user.acc=p.coords.accuracy;
+  },e=>err.textContent=e.message,{enableHighAccuracy:true,maximumAge:2000});
+  show(); loop();
+}
+function startDemo(){
+  demo=true; origin={lat:41.7012,lon:44.7935}; prepLines(); build(); user.acc=0; show(); loop();
+}
+$('bAR').onclick=startAR; $('bDemo').onclick=startDemo;
+$('depth').oninput=e=>{depthMul=+e.target.value;$('depthV').textContent=depthMul+'×';if(origin)build();};
+$('nudge').oninput=e=>{nudge=+e.target.value;$('nudgeV').textContent=nudge+'°';};
+
+// ---------- HUD ----------
+const rc=$('radar').getContext('2d');
+function bearing(dx,dz){return (Math.atan2(dx,-dz)*180/Math.PI+360)%360;}
+const compass=d=>['N','NE','E','SE','S','SW','W','NW'][Math.round(d/45)%8];
+const fmtD=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km';
+let lastHud=0;
+function hud(sec,heading,allTrains){
+  const hh=Math.floor(sec/3600),mm=Math.floor(sec%3600/60);
+  $('cClock').textContent=`Tbilisi ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
+  $('cGps').textContent=demo?'Demo: Rustaveli Ave':user.acc==null?'GPS …':`GPS ±${Math.round(user.acc)} m`;
+  $('cHead').textContent=demo?`Facing ${compass(heading)}`:(haveAbs?`Facing ${compass(heading)} ${Math.round(heading)}°`:'Compass: use fix slider');
+  // nearest station
+  let ns=null; for(const L of LINES)L.p.forEach((p,i)=>{const d=Math.hypot(p.x-user.x,p.z-user.z); if(!ns||d<ns.d)ns={d,n:L.st[i][0],L,b:bearing(p.x-user.x,p.z-user.z)};});
+  $('near').innerHTML=`Nearest station: <b>${ns.n}</b>, ${fmtD(ns.d)} ${compass(ns.b)}`;
+  // next train under you
+  let best=null;
+  for(const L of LINES){const n=nearestOnLine(L,user.x,user.z); if(!best||n.d<best.d)best={...n,L};}
+  if(sec<6*3600||sec>24*3600-60){$('under').textContent='Metro closed (opens 06:00)';}
+  else if(best.d>500){$('under').textContent=`${fmtD(best.d)} from the ${best.L.name} line`;}
+  else{
+    let eta=null;
+    for(let dt=0;dt<=900&&eta==null;dt+=5){
+      const a=trains(best.L,sec+dt),b=trains(best.L,sec+dt+5);
+      for(const t of a){const u=b.find(v=>v.dir===t.dir&&Math.abs(v.s-t.s)<SPEED*6); if(u&&((t.s-best.s)*(u.s-best.s)<=0)){eta=dt;break;}}
+    }
+    $('under').innerHTML=`<i class="dot" style="background:${best.L.css}"></i>${best.d<60?'Under you':fmtD(best.d)+' away'}: ${eta==null?'no train due':eta<10?'train passing now':'next train ~'+(eta<60?eta+' s':Math.round(eta/60)+' min')}`;
+  }
+  // radar
+  const S=260,c=S/2,rng=1500,k=c/rng; rc.clearRect(0,0,S,S);
+  rc.save(); rc.translate(c,c); rc.rotate(-heading*Math.PI/180);
+  rc.lineWidth=6; rc.lineCap='round';
+  for(const L of LINES){rc.strokeStyle=L.css; rc.beginPath(); L.p.forEach((p,i)=>{const x=(p.x-user.x)*k,y=(p.z-user.z)*k; i?rc.lineTo(x,y):rc.moveTo(x,y);}); rc.stroke();
+    rc.fillStyle='#fff'; L.p.forEach(p=>{rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,5,0,7);rc.fill();});}
+  rc.fillStyle='#ffd54a'; for(const t of allTrains){const p=atChain(t.L,t.s);rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,7,0,7);rc.fill();}
+  rc.fillStyle='#fff'; rc.font='bold 22px system-ui'; rc.textAlign='center'; rc.fillText('N',0,-c+26);
+  rc.restore();
+  rc.fillStyle='#fff'; rc.beginPath(); rc.moveTo(c,c-12); rc.lineTo(c-8,c+8); rc.lineTo(c+8,c+8); rc.fill();
+}
+
+// ---------- LOOP ----------
+const dirV=new THREE.Vector3();
+function loop(){
+  requestAnimationFrame(loop);
+  const w=innerWidth,h=innerHeight; if(cv.width!==Math.round(w*R.getPixelRatio())){R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
+  if(!origin)return;
+  cam.position.set(user.x,1.6,user.z);
+  if(demo){cam.quaternion.setFromEuler(new THREE.Euler(pitch,-yaw,0,'YXZ'));}
+  else if(devQ){cam.quaternion.slerp(targetQ,.25);}
+  const ring=world.getObjectByName('ring'); if(ring)ring.position.set(user.x,0,user.z);
+  const sec=tbilisiSec(Date.now());
+  const all=[]; for(const L of LINES)for(const t of trains(L,sec))all.push({...t,L});
+  while(trainMeshes.length<all.length)trainMeshes.push(trainMesh());
+  trainMeshes.forEach((m,i)=>{const t=all[i]; m.visible=!!t; if(!t)return; const p=atChain(t.L,t.s);
+    m.position.set(p.x,-t.L.depth*depthMul,p.z); m.rotation.y=p.ang+(t.dir?Math.PI:0);});
+  for(const lb of labels){const d=lb.position.distanceTo(cam.position),s=Math.max(8,d*0.045); lb.scale.set(s*lb.userData.aspect,s,1);}
+  cam.getWorldDirection(dirV); const heading=bearing(dirV.x,dirV.z);
+  if(performance.now()-lastHud>1000){lastHud=performance.now(); hud(sec,heading,all);}
+  R.render(scene,cam);
+}
+}
+</script>
+</body>
+</html>
