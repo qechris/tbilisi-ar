@@ -5,7 +5,6 @@ Point your phone at the ground and see the metro tunnels, stations and trains un
 **Open:** https://www.qechris.dev/tbilisi-ar/
 
 - Camera + GPS + compass AR view
-- Demo mode: no sensors, drag to look around from Rustaveli Ave
 - Mini-map with lines, trains, buses and gondolas
 - Nearest metro station with its next departures
 - English and Georgian (ქართული), switch with the language button

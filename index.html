@@ -50,7 +50,6 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
   <h1 data-t="title"></h1>
   <div class="lines"><span><i class="dot" style="background:var(--red)"></i><span data-t="l1"></span></span><span><i class="dot" style="background:var(--green)"></i><span data-t="l2"></span></span><span><i class="dot" style="background:#3d8bfd"></i><span data-t="buses"></span></span><span><i class="dot" style="background:#f5b800"></i><span data-t="lifts"></span></span></div>
   <button class="go" id="bAR" data-t="start"></button>
-  <button class="ghost" id="bDemo" data-t="demo"></button>
   <div id="err"></div>
   <div class="src"><span data-t="data"></span> <a href="https://transitous.org/sources/" data-t="srcLong"></a> · <a href="https://github.com/qechris/tbilisi-ar" data-t="codeContact"></a></div>
 </div>
@@ -91,18 +90,18 @@ const LINES=[L1,L2];
 
 // ---------- LANGUAGE ----------
 const TXT={
- en:{title:'Tbilisi Transit<br>X-Ray',l1:'Akhmeteli–Varketili',l2:'Saburtalo',metro:'Metro',buses:'Buses',lifts:'Gondolas',start:'Start AR',demo:'Demo',
+ en:{title:'Tbilisi Transit<br>X-Ray',l1:'Akhmeteli–Varketili',l2:'Saburtalo',metro:'Metro',buses:'Buses',lifts:'Gondolas',start:'Start AR',
   data:'Data:',srcLong:'Transitous and its sources',codeContact:'Source code &amp; contact',contact:'Contact',finding:'Finding the nearest line…',
   clock:'Tbilisi',closed:'Metro closed (opens 06:00)',fromLine:(d,L)=>`${d} from the ${L.name} line`,under:'Under you',away:d=>`${d} away`,
   noTrain:'no train due',passing:'train passing now',nextTrain:t=>`next train ~${t}`,m:'m',km:'km',min:'min',sec:'s',now:'now',
   dirs:['N','NE','E','SE','S','SW','W','NW'],busStop:'Bus stop',noBus:'No buses due nearby',gondola:'Gondola',other:'ქართული',
-  eMotion:'Motion access was refused.',eLoc:'No location on this device.',eHttps:'Open this page over https to use the camera.',eDemo:' Try demo mode.'},
- ka:{title:'თბილისის ტრანსპორტი<br>X-Ray',l1:'ახმეტელი–ვარკეთილი',l2:'საბურთალო',metro:'მეტრო',buses:'ავტობუსები',lifts:'საბაგიროები',start:'AR-ის დაწყება',demo:'დემო',
+  eMotion:'Motion access was refused.',eLoc:'No location on this device.',eHttps:'Open this page over https to use the camera.'},
+ ka:{title:'თბილისის ტრანსპორტი<br>X-Ray',l1:'ახმეტელი–ვარკეთილი',l2:'საბურთალო',metro:'მეტრო',buses:'ავტობუსები',lifts:'საბაგიროები',start:'AR-ის დაწყება',
   data:'მონაცემები:',srcLong:'Transitous და მისი წყაროები',codeContact:'წყაროს კოდი და კონტაქტი',contact:'კონტაქტი',finding:'უახლოესი ხაზის ძებნა…',
   clock:'თბილისი',closed:'მეტრო დაკეტილია (იხსნება 06:00-ზე)',fromLine:(d,L)=>`${L.kaName} ხაზამდე ${d}`,under:'თქვენს ქვეშ',away:d=>`${d} მოშორებით`,
   noTrain:'მატარებელი არ მოდის',passing:'მატარებელი ახლა გადის',nextTrain:t=>`შემდეგი მატარებელი ~${t}`,m:'მ',km:'კმ',min:'წთ',sec:'წმ',now:'ახლა',
   dirs:['ჩ','ჩა','ა','სა','ს','სდ','დ','ჩდ'],busStop:'გაჩერება',noBus:'ახლოს ავტობუსი არ მოდის',gondola:'საბაგირო',other:'English',
-  eMotion:'მოძრაობის სენსორზე წვდომა უარყოფილია.',eLoc:'ამ მოწყობილობაზე მდებარეობა მიუწვდომელია.',eHttps:'კამერისთვის გახსენით გვერდი https-ით.',eDemo:' სცადეთ დემო რეჟიმი.'}};
+  eMotion:'მოძრაობის სენსორზე წვდომა უარყოფილია.',eLoc:'ამ მოწყობილობაზე მდებარეობა მიუწვდომელია.',eHttps:'კამერისთვის გახსენით გვერდი https-ით.'}};
 let lang='en'; try{lang=localStorage.getItem('tbx-lang')||((navigator.language||'').startsWith('ka')?'ka':'en');}catch(e){}
 const T=k=>TXT[lang][k];
 const stName=(L,i)=>lang==='ka'?L.ka[i]:L.st[i][0];
@@ -259,7 +258,7 @@ function trainMesh(L){
 
 // ---------- ORIENTATION ----------
 const user={x:0,z:0,acc:null};
-let demo=false, alphaOff=0, haveAbs=false, devQ=null;
+let alphaOff=0, haveAbs=false, devQ=null;
 const euler=new THREE.Euler(), q0=new THREE.Quaternion(), q1=new THREE.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5)), zee=new THREE.Vector3(0,0,1), targetQ=new THREE.Quaternion();
 function onOri(e,abs){
   if(e.alpha==null)return;
@@ -271,11 +270,6 @@ function onOri(e,abs){
   euler.set(e.beta*Math.PI/180,alpha*Math.PI/180,-e.gamma*Math.PI/180,'YXZ');
   targetQ.setFromEuler(euler); targetQ.multiply(q1); targetQ.multiply(q0.setFromAxisAngle(zee,-so*Math.PI/180)); devQ=true;
 }
-// demo drag
-let yaw=0,pitch=-0.9,drag=null;
-cv.addEventListener('pointerdown',e=>{if(demo)drag={x:e.clientX,y:e.clientY,yaw,pitch}});
-addEventListener('pointermove',e=>{if(drag){yaw=drag.yaw+(e.clientX-drag.x)*.005;pitch=Math.max(-1.5,Math.min(.6,drag.pitch+(e.clientY-drag.y)*.005));}});
-addEventListener('pointerup',()=>drag=null);
 
 // ---------- START ----------
 const $=id=>document.getElementById(id), err=$('err');
@@ -311,7 +305,7 @@ async function startAR(){
     if(!navigator.mediaDevices||!isSecureContext)throw new Error(T('eHttps'));
     const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
     $('cam').srcObject=stream;
-  }catch(e){err.textContent=(e.message||e)+T('eDemo');return;}
+  }catch(e){err.textContent=e.message||e;return;}
   if('ondeviceorientationabsolute' in window) addEventListener('deviceorientationabsolute',e=>onOri(e,true));
   else addEventListener('deviceorientation',e=>onOri(e,false));
   navigator.geolocation.watchPosition(p=>{
@@ -320,10 +314,7 @@ async function startAR(){
   },e=>err.textContent=e.message,{enableHighAccuracy:true,maximumAge:2000});
   show(); loop();
 }
-function startDemo(){
-  demo=true; origin={lat:41.7012,lon:44.7935}; prepLines(); build(); user.acc=0; show(); loop(); liveStart();
-}
-$('bAR').onclick=startAR; $('bDemo').onclick=startDemo;
+$('bAR').onclick=startAR;
 
 
 // ---------- LIVE: Transitous (open MOTIS API over TTC's GTFS + bus positions) ----------
@@ -557,8 +548,7 @@ function loop(){
   const w=innerWidth,h=innerHeight; if(cv.width!==Math.round(w*R.getPixelRatio())){R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();}
   if(!origin)return;
   cam.position.set(user.x,1.6,user.z);
-  if(demo){cam.quaternion.setFromEuler(new THREE.Euler(pitch,-yaw,0,'YXZ'));}
-  else if(devQ){cam.quaternion.slerp(targetQ,.25);}
+  if(devQ){cam.quaternion.slerp(targetQ,.25);}
   const ring=world.getObjectByName('ring'); if(ring)ring.position.set(user.x,0,user.z);
   const sec=tbilisiSec(Date.now());
   const tnow=Date.now(), metroLive=tnow-live.metroAt<90000;
