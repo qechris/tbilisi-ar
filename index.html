@@ -34,6 +34,7 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
 .lines{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px;opacity:.9}
 #err{color:#ff8b8b;font-size:14px;min-height:1em}
 .hide{display:none!important}
+.sub{font-size:14px;margin-top:4px;opacity:.92}.sep{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.12)}.sep:empty{display:none}
 .src{font-size:12px;opacity:.75;margin-top:6px}.src a{color:inherit}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -53,17 +54,14 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
 
 <div class="hud top hide" id="top">
   <span class="chip" id="cClock">--:--</span>
-  <span class="chip" id="cGps">GPS …</span>
-  <span class="chip" id="cHead">Heading …</span>
-  <span class="chip" id="cBus">Buses …</span>
-  <span class="chip" id="cMetro">Metro: timetable</span>
 </div>
 <canvas id="radar" class="hide" width="260" height="260"></canvas>
 
 <div class="hud bot hide" id="bot">
   <div class="card">
-    <div class="big" id="under">Finding the nearest line…</div>
-    <div id="near" style="font-size:14px;margin-top:4px;opacity:.9"></div>
+    <div id="mRow"><div class="big" id="under">Finding the nearest line…</div><div id="near" class="sub"></div></div>
+    <div id="bRow" class="sub sep"></div>
+    <div id="gRow" class="sub sep"></div>
     <div class="filt"><button id="fMetro" aria-pressed="true" style="color:#ff8a8f">Metro</button><button id="fBus" aria-pressed="true" style="color:#7fb2ff">Buses</button><button id="fLift" aria-pressed="true" style="color:#f5c400">Gondolas</button></div>
     <div class="src">Data: <a href="https://transitous.org/sources/">Transitous</a> · <a href="https://github.com/qechris/tbilisi-ar">Contact</a></div>
   </div>
@@ -255,7 +253,7 @@ const vis={metro:true,bus:true,lift:true};
 try{Object.assign(vis,JSON.parse(localStorage.getItem('tbx-show')||'{}'));}catch(e){}
 for(const [id,key] of [['fMetro','metro'],['fBus','bus'],['fLift','lift']]){
   const b=$(id); b.setAttribute('aria-pressed',String(vis[key]));
-  b.onclick=()=>{vis[key]=!vis[key]; b.setAttribute('aria-pressed',String(vis[key])); try{localStorage.setItem('tbx-show',JSON.stringify(vis));}catch(e){}};
+  b.onclick=()=>{vis[key]=!vis[key]; b.setAttribute('aria-pressed',String(vis[key])); try{localStorage.setItem('tbx-show',JSON.stringify(vis));}catch(e){} if(origin&&vis[key])pollDeps(); lastHud=0;};
 }
 let mapRange=3500; const ptr=new Map(); let pinch0=null, tapOK=false;
 const rEl=$('radar');
@@ -415,9 +413,16 @@ async function pollNext(){ // departures at the nearest metro station
   live.next=(r.stopTimes||[]).map(t=>({at:Date.parse(t.place&&(t.place.departure||t.place.arrival)),to:t.headsign||(t.tripTo&&t.tripTo.name)||'',rt:!!t.realTime})).filter(t=>t.at);
   live.nextFor=ns.st[0];
 }
+const depsOf=r=>(r.stopTimes||[]).map(t=>({at:Date.parse(t.place&&(t.place.departure||t.place.arrival)),to:t.headsign||(t.tripTo&&t.tripTo.name)||'',
+  route:t.routeShortName||t.displayName||'',stop:(t.place&&t.place.name)||'',lat:t.place&&t.place.lat,lon:t.place&&t.place.lon})).filter(t=>t.at);
+async function pollBusNext(){ const {lat,lon}=userLL();
+  live.busNext=depsOf(await tx('/stoptimes',{center:`${lat.toFixed(5)},${lon.toFixed(5)}`,radius:350,exactRadius:true,mode:'BUS',n:6,language:'en'})); }
+async function pollLiftNext(){ const {lat,lon}=userLL();
+  live.liftNext=depsOf(await tx('/stoptimes',{center:`${lat.toFixed(5)},${lon.toFixed(5)}`,radius:1500,exactRadius:true,mode:'AERIAL_LIFT',n:3,language:'en'})); }
+function pollDeps(){ if(vis.metro)pollNext().catch(()=>{}); if(vis.bus)pollBusNext().catch(()=>{}); if(vis.lift)pollLiftNext().catch(()=>{}); }
 function liveStart(){
   const trips=async()=>{try{await pollTrips();}catch(e){} setTimeout(trips,30000);};
-  const next=async()=>{try{await pollNext();}catch(e){} setTimeout(next,60000);};
+  const next=()=>{pollDeps(); setTimeout(next,60000);};
   trips(); next();
 }
 // Bus: 12 m low-floor city bus, white with route-colour band and route number signs.
@@ -460,15 +465,20 @@ let radarH=null;
 function hud(sec,heading){
   const hh=Math.floor(sec/3600),mm=Math.floor(sec%3600/60);
   $('cClock').textContent=`Tbilisi ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
-  $('cGps').textContent=demo?'Demo: Rustaveli Ave':user.acc==null?'GPS …':`GPS ±${Math.round(user.acc)} m`;
-  $('cHead').textContent=demo?`Facing ${compass(heading)}`:(haveAbs?`Facing ${compass(heading)} ${Math.round(heading)}°`:'Compass …');
   // nearest station
   let ns=null; for(const L of LINES)L.p.forEach((p,i)=>{const d=Math.hypot(p.x-user.x,p.z-user.z); if(!ns||d<ns.d)ns={d,n:L.st[i][0],L,b:bearing(p.x-user.x,p.z-user.z)};});
-  $('cBus').textContent=live.err==='blocked'?'Buses: feed blocked':live.err?'Buses: '+live.err:!live.polled?'Buses …':live.buses.size?`Buses live · ${live.buses.size}`:'Buses: none near';
-  $('cMetro').textContent=Date.now()-live.metroAt<90000?'Metro: TTC timetable':'Metro: estimated';
   const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'), nowMs=Date.now();
   const deps=(live.nextFor===ns.n&&live.next||[]).filter(t=>t.at>nowMs-30000).slice(0,2).map(t=>{const m=Math.max(0,Math.round((t.at-nowMs)/60000));return `${m?m+' min':'now'} → ${esc(t.to)}`;});
-  $('near').innerHTML=`Nearest station: <b>${esc(ns.n)}</b>, ${fmtD(ns.d)} ${compass(ns.b)}`+(deps.length?`<br>Next: ${deps.join(' · ')}`:'');
+  $('near').innerHTML=`<b>${esc(ns.n)}</b> · ${fmtD(ns.d)} ${compass(ns.b)}`+(deps.length?`<br>${deps.join(' · ')}`:'');
+  $('mRow').classList.toggle('hide',!vis.metro);
+  const mins=t=>{const m=Math.max(0,Math.round((t.at-nowMs)/60000));return m?m+' min':'now';};
+  const block=(list,col,noun,empty)=>{
+    const up=(list||[]).filter(t=>t.at>nowMs-30000); if(!up.length)return empty;
+    const st=up[0], d=st.lat!=null?Math.hypot(enu(st.lat,st.lon).x-user.x,enu(st.lat,st.lon).z-user.z):null;
+    return `<i class="dot" style="background:${col}"></i><b>${esc(st.stop||noun)}</b>${d!=null?' · '+fmtD(d):''}<br>`+up.slice(0,3).map(t=>`${mins(t)} <b>${esc(t.route)}</b> → ${esc(t.to)}`).join(' · ');
+  };
+  $('bRow').innerHTML=vis.bus?block(live.busNext,'#3d8bfd','Bus stop','<i class="dot" style="background:#3d8bfd"></i>No buses due nearby'):'';
+  $('gRow').innerHTML=vis.lift?block(live.liftNext,'#f5b800','Gondola',''):'';
   // next train under you
   let best=null;
   for(const L of LINES){const n=nearestOnLine(L,user.x,user.z); if(!best||n.d<best.d)best={...n,L};}
