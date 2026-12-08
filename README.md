@@ -8,6 +8,7 @@ Point your phone at the ground and see the metro tunnels, stations and trains un
 - Demo mode: no sensors, drag to look around from Rustaveli Ave
 - Mini-map with lines, trains, buses and gondolas
 - Nearest metro station with its next departures
+- English and Georgian (ქართული), switch with the language button
 
 ## Data
 All transit data comes from [Transitous](https://transitous.org/) ([sources](https://transitous.org/sources/)), a community-run open API built on MOTIS, using Tbilisi Transport Company's GTFS schedule and bus position feed.

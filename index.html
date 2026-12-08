@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" id="html">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
@@ -35,6 +35,8 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
 #err{color:#ff8b8b;font-size:14px;min-height:1em}
 .hide{display:none!important}
 .sub{font-size:14px;margin-top:4px;opacity:.92}.sep{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.12)}.sep:empty{display:none}
+.lang{align-self:flex-start;background:rgba(255,255,255,.1);color:var(--ink);border:1.5px solid rgba(255,255,255,.3);border-radius:999px;padding:6px 14px;min-height:36px;font-size:14px;font-weight:600}
+.top .lang{margin-left:auto;font:inherit;font-size:13px}
 .src{font-size:12px;opacity:.75;margin-top:6px}.src a{color:inherit}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -44,26 +46,28 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
 <canvas id="gl"></canvas>
 
 <div id="start">
-  <h1>Tbilisi Transit<br>X-Ray</h1>
-  <div class="lines"><span><i class="dot" style="background:var(--red)"></i>Akhmeteli–Varketili</span><span><i class="dot" style="background:var(--green)"></i>Saburtalo</span><span><i class="dot" style="background:#3d8bfd"></i>Buses</span><span><i class="dot" style="background:#f5b800"></i>Gondolas</span></div>
-  <button class="go" id="bAR">Start AR</button>
-  <button class="ghost" id="bDemo">Demo</button>
+  <button class="lang" data-lang>ქართული</button>
+  <h1 data-t="title"></h1>
+  <div class="lines"><span><i class="dot" style="background:var(--red)"></i><span data-t="l1"></span></span><span><i class="dot" style="background:var(--green)"></i><span data-t="l2"></span></span><span><i class="dot" style="background:#3d8bfd"></i><span data-t="buses"></span></span><span><i class="dot" style="background:#f5b800"></i><span data-t="lifts"></span></span></div>
+  <button class="go" id="bAR" data-t="start"></button>
+  <button class="ghost" id="bDemo" data-t="demo"></button>
   <div id="err"></div>
-  <div class="src">Data: <a href="https://transitous.org/sources/">Transitous and its sources</a> · <a href="https://github.com/qechris/tbilisi-ar">Source code &amp; contact</a></div>
+  <div class="src"><span data-t="data"></span> <a href="https://transitous.org/sources/" data-t="srcLong"></a> · <a href="https://github.com/qechris/tbilisi-ar" data-t="codeContact"></a></div>
 </div>
 
 <div class="hud top hide" id="top">
   <span class="chip" id="cClock">--:--</span>
+  <button class="chip lang" data-lang style="pointer-events:auto">ქართული</button>
 </div>
 <canvas id="radar" class="hide" width="260" height="260"></canvas>
 
 <div class="hud bot hide" id="bot">
   <div class="card">
-    <div id="mRow"><div class="big" id="under">Finding the nearest line…</div><div id="near" class="sub"></div></div>
+    <div id="mRow"><div class="big" id="under" data-t="finding"></div><div id="near" class="sub"></div></div>
     <div id="bRow" class="sub sep"></div>
     <div id="gRow" class="sub sep"></div>
-    <div class="filt"><button id="fMetro" aria-pressed="true" style="color:#ff8a8f">Metro</button><button id="fBus" aria-pressed="true" style="color:#7fb2ff">Buses</button><button id="fLift" aria-pressed="true" style="color:#f5c400">Gondolas</button></div>
-    <div class="src">Data: <a href="https://transitous.org/sources/">Transitous</a> · <a href="https://github.com/qechris/tbilisi-ar">Contact</a></div>
+    <div class="filt"><button id="fMetro" aria-pressed="true" style="color:#ff8a8f" data-t="metro"></button><button id="fBus" aria-pressed="true" style="color:#7fb2ff" data-t="buses"></button><button id="fLift" aria-pressed="true" style="color:#f5c400" data-t="lifts"></button></div>
+    <div class="src"><span data-t="data"></span> <a href="https://transitous.org/sources/">Transitous</a> · <a href="https://github.com/qechris/tbilisi-ar" data-t="contact"></a></div>
   </div>
 </div>
 
@@ -80,7 +84,34 @@ const L1 = {name:'Akhmeteli–Varketili',color:0xe8333a,css:'#e8333a',peak:3.5,o
 const L2 = {name:'Saburtalo',color:0x2fb36b,css:'#2fb36b',peak:5,off:8,late:12,depth:30,st:[
  ['Station Square 2',41.722627,44.797493],['Tsereteli',41.7277,44.787928],['Technical University',41.718335,44.778138],
  ['Medical University',41.72722,44.7625],['Delisi',41.7254,44.74624],['Vazha-Pshavela',41.72417,44.73083],['State University',41.72278,44.7175]]};
+L1.ka=['ახმეტელის თეატრი','სარაჯიშვილი','გურამიშვილი','ღრმაღელე','დიდუბე','გოცირიძე','ნაძალადევი','სადგურის მოედანი 1','მარჯანიშვილი','რუსთაველი','თავისუფლების მოედანი','ავლაბარი','300 არაგველი','ისანი','სამგორი','ვარკეთილი'];
+L2.ka=['სადგურის მოედანი 2','წერეთელი','ტექნიკური უნივერსიტეტი','სამედიცინო უნივერსიტეტი','დელისი','ვაჟა-ფშაველა','სახელმწიფო უნივერსიტეტი'];
+L1.kaName='ახმეტელი–ვარკეთილის'; L2.kaName='საბურთალოს';
 const LINES=[L1,L2];
+
+// ---------- LANGUAGE ----------
+const TXT={
+ en:{title:'Tbilisi Transit<br>X-Ray',l1:'Akhmeteli–Varketili',l2:'Saburtalo',metro:'Metro',buses:'Buses',lifts:'Gondolas',start:'Start AR',demo:'Demo',
+  data:'Data:',srcLong:'Transitous and its sources',codeContact:'Source code &amp; contact',contact:'Contact',finding:'Finding the nearest line…',
+  clock:'Tbilisi',closed:'Metro closed (opens 06:00)',fromLine:(d,L)=>`${d} from the ${L.name} line`,under:'Under you',away:d=>`${d} away`,
+  noTrain:'no train due',passing:'train passing now',nextTrain:t=>`next train ~${t}`,m:'m',km:'km',min:'min',sec:'s',now:'now',
+  dirs:['N','NE','E','SE','S','SW','W','NW'],busStop:'Bus stop',noBus:'No buses due nearby',gondola:'Gondola',other:'ქართული',
+  eMotion:'Motion access was refused.',eLoc:'No location on this device.',eHttps:'Open this page over https to use the camera.',eDemo:' Try demo mode.'},
+ ka:{title:'თბილისის ტრანსპორტი<br>X-Ray',l1:'ახმეტელი–ვარკეთილი',l2:'საბურთალო',metro:'მეტრო',buses:'ავტობუსები',lifts:'საბაგიროები',start:'AR-ის დაწყება',demo:'დემო',
+  data:'მონაცემები:',srcLong:'Transitous და მისი წყაროები',codeContact:'წყაროს კოდი და კონტაქტი',contact:'კონტაქტი',finding:'უახლოესი ხაზის ძებნა…',
+  clock:'თბილისი',closed:'მეტრო დაკეტილია (იხსნება 06:00-ზე)',fromLine:(d,L)=>`${L.kaName} ხაზამდე ${d}`,under:'თქვენს ქვეშ',away:d=>`${d} მოშორებით`,
+  noTrain:'მატარებელი არ მოდის',passing:'მატარებელი ახლა გადის',nextTrain:t=>`შემდეგი მატარებელი ~${t}`,m:'მ',km:'კმ',min:'წთ',sec:'წმ',now:'ახლა',
+  dirs:['ჩ','ჩა','ა','სა','ს','სდ','დ','ჩდ'],busStop:'გაჩერება',noBus:'ახლოს ავტობუსი არ მოდის',gondola:'საბაგირო',other:'English',
+  eMotion:'მოძრაობის სენსორზე წვდომა უარყოფილია.',eLoc:'ამ მოწყობილობაზე მდებარეობა მიუწვდომელია.',eHttps:'კამერისთვის გახსენით გვერდი https-ით.',eDemo:' სცადეთ დემო რეჟიმი.'}};
+let lang='en'; try{lang=localStorage.getItem('tbx-lang')||((navigator.language||'').startsWith('ka')?'ka':'en');}catch(e){}
+const T=k=>TXT[lang][k];
+const stName=(L,i)=>lang==='ka'?L.ka[i]:L.st[i][0];
+function applyLang(){
+  document.documentElement.lang=lang;
+  document.querySelectorAll('[data-t]').forEach(el=>{el.innerHTML=T(el.dataset.t);});
+  document.querySelectorAll('[data-lang]').forEach(el=>{el.textContent=T('other');});
+}
+
 const SPEED=12.5, DWELL=25, TRAIN_LEN=80; // m/s avg running, s dwell, m
 
 // ---------- GEO ----------
@@ -184,7 +215,7 @@ function build(){
       st.position.set(p.x,y,p.z); st.rotation.y=a.ang; world.add(st);
       const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p.x,y,p.z),new THREE.Vector3(p.x,0,p.z)]);
       const ln=new THREE.Line(g,new THREE.LineDashedMaterial({color:L.color,dashSize:3,gapSize:3})); ln.computeLineDistances(); world.add(ln);
-      const lb=label(L.st[i][0],L.css); lb.position.set(p.x,y+14,p.z); world.add(lb); labels.push(lb);
+      const lb=label(stName(L,i),L.css); lb.position.set(p.x,y+14,p.z); world.add(lb); labels.push(lb);
     });
   }
   // ground ring around user for scale
@@ -248,6 +279,8 @@ addEventListener('pointerup',()=>drag=null);
 
 // ---------- START ----------
 const $=id=>document.getElementById(id), err=$('err');
+applyLang();
+document.querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{lang=lang==='ka'?'en':'ka'; try{localStorage.setItem('tbx-lang',lang);}catch(e){} applyLang(); if(origin){build(); pollDeps();} lastHud=0;});
 // ---------- FILTERS + MAP ----------
 const vis={metro:true,bus:true,lift:true};
 try{Object.assign(vis,JSON.parse(localStorage.getItem('tbx-show')||'{}'));}catch(e){}
@@ -272,13 +305,13 @@ async function startAR(){
   err.textContent='';
   try{
     if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){
-      const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted')throw new Error('Motion access was refused.');
+      const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted')throw new Error(T('eMotion'));
     }
-    if(!navigator.geolocation)throw new Error('No location on this device.');
-    if(!navigator.mediaDevices||!isSecureContext)throw new Error('Open this page over https (e.g. GitHub Pages) to use the camera.');
+    if(!navigator.geolocation)throw new Error(T('eLoc'));
+    if(!navigator.mediaDevices||!isSecureContext)throw new Error(T('eHttps'));
     const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
     $('cam').srcObject=stream;
-  }catch(e){err.textContent=(e.message||e)+' Try demo mode.';return;}
+  }catch(e){err.textContent=(e.message||e)+T('eDemo');return;}
   if('ondeviceorientationabsolute' in window) addEventListener('deviceorientationabsolute',e=>onOri(e,true));
   else addEventListener('deviceorientation',e=>onOri(e,false));
   navigator.geolocation.watchPosition(p=>{
@@ -313,7 +346,7 @@ const BUSM=['BUS','COACH','TRANSIT'], METROM=['SUBWAY','METRO','SUBURBAN'], LIFT
 async function pollTrips(){
   const {lat,lon}=userLL(), now=Date.now();
   const list=await tx('/map/trips',{zoom:15,precision:5,min:`${(lat-.02).toFixed(5)},${(lon-.027).toFixed(5)}`,max:`${(lat+.02).toFixed(5)},${(lon+.027).toFixed(5)}`,
-    startTime:new Date(now).toISOString(),endTime:new Date(now+120000).toISOString(),language:'en'});
+    startTime:new Date(now).toISOString(),endTime:new Date(now+120000).toISOString(),language:lang});
   live.segs=(Array.isArray(list)?list:[]).map(g=>{
     const pts=g.polyline?decode(g.polyline):[enu(g.from.lat,g.from.lon),enu(g.to.lat,g.to.lon)]; if(pts.length<2)return null;
     const cum=[0]; for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z));
@@ -409,16 +442,16 @@ function metroNow(now){ // Transitous metro segments snapped onto our tunnel lin
 }
 async function pollNext(){ // departures at the nearest metro station
   let ns=null; for(const L of LINES)L.st.forEach((st,i)=>{const d=Math.hypot(L.p[i].x-user.x,L.p[i].z-user.z);if(!ns||d<ns.d)ns={d,st};});
-  const r=await tx('/stoptimes',{center:`${ns.st[1]},${ns.st[2]}`,radius:200,mode:'SUBWAY',n:6,language:'en'});
+  const r=await tx('/stoptimes',{center:`${ns.st[1]},${ns.st[2]}`,radius:200,mode:'SUBWAY',n:6,language:lang});
   live.next=(r.stopTimes||[]).map(t=>({at:Date.parse(t.place&&(t.place.departure||t.place.arrival)),to:t.headsign||(t.tripTo&&t.tripTo.name)||'',rt:!!t.realTime})).filter(t=>t.at);
   live.nextFor=ns.st[0];
 }
 const depsOf=r=>(r.stopTimes||[]).map(t=>({at:Date.parse(t.place&&(t.place.departure||t.place.arrival)),to:t.headsign||(t.tripTo&&t.tripTo.name)||'',
   route:t.routeShortName||t.displayName||'',stop:(t.place&&t.place.name)||'',lat:t.place&&t.place.lat,lon:t.place&&t.place.lon})).filter(t=>t.at);
 async function pollBusNext(){ const {lat,lon}=userLL();
-  live.busNext=depsOf(await tx('/stoptimes',{center:`${lat.toFixed(5)},${lon.toFixed(5)}`,radius:350,exactRadius:true,mode:'BUS',n:6,language:'en'})); }
+  live.busNext=depsOf(await tx('/stoptimes',{center:`${lat.toFixed(5)},${lon.toFixed(5)}`,radius:350,exactRadius:true,mode:'BUS',n:6,language:lang})); }
 async function pollLiftNext(){ const {lat,lon}=userLL();
-  live.liftNext=depsOf(await tx('/stoptimes',{center:`${lat.toFixed(5)},${lon.toFixed(5)}`,radius:1500,exactRadius:true,mode:'AERIAL_LIFT',n:3,language:'en'})); }
+  live.liftNext=depsOf(await tx('/stoptimes',{center:`${lat.toFixed(5)},${lon.toFixed(5)}`,radius:1500,exactRadius:true,mode:'AERIAL_LIFT',n:3,language:lang})); }
 function pollDeps(){ if(vis.metro)pollNext().catch(()=>{}); if(vis.bus)pollBusNext().catch(()=>{}); if(vis.lift)pollLiftNext().catch(()=>{}); }
 function liveStart(){
   const trips=async()=>{try{await pollTrips();}catch(e){} setTimeout(trips,30000);};
@@ -458,39 +491,39 @@ function busFrame(dt){
 // ---------- HUD ----------
 const rc=$('radar').getContext('2d');
 function bearing(dx,dz){return (Math.atan2(dx,-dz)*180/Math.PI+360)%360;}
-const compass=d=>['N','NE','E','SE','S','SW','W','NW'][Math.round(d/45)%8];
-const fmtD=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km';
+const compass=d=>T('dirs')[Math.round(d/45)%8];
+const fmtD=m=>m<1000?Math.round(m)+' '+T('m'):(m/1000).toFixed(1)+' '+T('km');
 let lastHud=0,lastT=performance.now();
 let radarH=null;
 function hud(sec,heading){
   const hh=Math.floor(sec/3600),mm=Math.floor(sec%3600/60);
-  $('cClock').textContent=`Tbilisi ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
+  $('cClock').textContent=`${T('clock')} ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
   // nearest station
-  let ns=null; for(const L of LINES)L.p.forEach((p,i)=>{const d=Math.hypot(p.x-user.x,p.z-user.z); if(!ns||d<ns.d)ns={d,n:L.st[i][0],L,b:bearing(p.x-user.x,p.z-user.z)};});
+  let ns=null; for(const L of LINES)L.p.forEach((p,i)=>{const d=Math.hypot(p.x-user.x,p.z-user.z); if(!ns||d<ns.d)ns={d,n:L.st[i][0],show:stName(L,i),L,b:bearing(p.x-user.x,p.z-user.z)};});
   const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'), nowMs=Date.now();
-  const deps=(live.nextFor===ns.n&&live.next||[]).filter(t=>t.at>nowMs-30000).slice(0,2).map(t=>{const m=Math.max(0,Math.round((t.at-nowMs)/60000));return `${m?m+' min':'now'} → ${esc(t.to)}`;});
-  $('near').innerHTML=`<b>${esc(ns.n)}</b> · ${fmtD(ns.d)} ${compass(ns.b)}`+(deps.length?`<br>${deps.join(' · ')}`:'');
+  const deps=(live.nextFor===ns.n&&live.next||[]).filter(t=>t.at>nowMs-30000).slice(0,2).map(t=>{const m=Math.max(0,Math.round((t.at-nowMs)/60000));return `${m?m+' '+T('min'):T('now')} → ${esc(t.to)}`;});
+  $('near').innerHTML=`<b>${esc(ns.show)}</b> · ${fmtD(ns.d)} ${compass(ns.b)}`+(deps.length?`<br>${deps.join(' · ')}`:'');
   $('mRow').classList.toggle('hide',!vis.metro);
-  const mins=t=>{const m=Math.max(0,Math.round((t.at-nowMs)/60000));return m?m+' min':'now';};
+  const mins=t=>{const m=Math.max(0,Math.round((t.at-nowMs)/60000));return m?m+' '+T('min'):T('now');};
   const block=(list,col,noun,empty)=>{
     const up=(list||[]).filter(t=>t.at>nowMs-30000); if(!up.length)return empty;
     const st=up[0], d=st.lat!=null?Math.hypot(enu(st.lat,st.lon).x-user.x,enu(st.lat,st.lon).z-user.z):null;
     return `<i class="dot" style="background:${col}"></i><b>${esc(st.stop||noun)}</b>${d!=null?' · '+fmtD(d):''}<br>`+up.slice(0,3).map(t=>`${mins(t)} <b>${esc(t.route)}</b> → ${esc(t.to)}`).join(' · ');
   };
-  $('bRow').innerHTML=vis.bus?block(live.busNext,'#3d8bfd','Bus stop','<i class="dot" style="background:#3d8bfd"></i>No buses due nearby'):'';
-  $('gRow').innerHTML=vis.lift?block(live.liftNext,'#f5b800','Gondola',''):'';
+  $('bRow').innerHTML=vis.bus?block(live.busNext,'#3d8bfd',T('busStop'),'<i class="dot" style="background:#3d8bfd"></i>'+T('noBus')):'';
+  $('gRow').innerHTML=vis.lift?block(live.liftNext,'#f5b800',T('gondola'),''):'';
   // next train under you
   let best=null;
   for(const L of LINES){const n=nearestOnLine(L,user.x,user.z); if(!best||n.d<best.d)best={...n,L};}
-  if(sec<6*3600||sec>24*3600-60){$('under').textContent='Metro closed (opens 06:00)';}
-  else if(best.d>500){$('under').textContent=`${fmtD(best.d)} from the ${best.L.name} line`;}
+  if(sec<6*3600||sec>24*3600-60){$('under').textContent=T('closed');}
+  else if(best.d>500){$('under').textContent=T('fromLine')(fmtD(best.d),best.L);}
   else{
     let eta=null;
     for(let dt=0;dt<=900&&eta==null;dt+=5){
       const a=trains(best.L,sec+dt),b=trains(best.L,sec+dt+5);
       for(const t of a){const u=b.find(v=>v.dir===t.dir&&Math.abs(v.s-t.s)<SPEED*6); if(u&&((t.s-best.s)*(u.s-best.s)<=0)){eta=dt;break;}}
     }
-    $('under').innerHTML=`<i class="dot" style="background:${best.L.css}"></i>${best.d<60?'Under you':fmtD(best.d)+' away'}: ${eta==null?'no train due':eta<10?'train passing now':'next train ~'+(eta<60?eta+' s':Math.round(eta/60)+' min')}`;
+    $('under').innerHTML=`<i class="dot" style="background:${best.L.css}"></i>${best.d<60?T('under'):T('away')(fmtD(best.d))}: ${eta==null?T('noTrain'):eta<10?T('passing'):T('nextTrain')(eta<60?eta+' '+T('sec'):Math.round(eta/60)+' '+T('min'))}`;
   }
 }
 function radar(heading,allTrains,dt){
@@ -509,10 +542,10 @@ function radar(heading,allTrains,dt){
   if(big){ // labels stay upright while the map turns
     rc.font=`600 ${Math.round(13*S/400)}px system-ui`; rc.textAlign='left'; rc.textBaseline='middle';
     const lab=(x,y,t)=>{rc.save();rc.translate(x,y);rc.rotate(heading*Math.PI/180);rc.lineWidth=4*u;rc.strokeStyle='rgba(10,12,16,.9)';rc.strokeText(t,8*u,0);rc.fillStyle='#fff';rc.fillText(t,8*u,0);rc.restore();};
-    if(vis.metro)for(const L of LINES)L.p.forEach((p,i)=>{const x=(p.x-user.x)*k,y=(p.z-user.z)*k;if(Math.abs(x)<c&&Math.abs(y)<c)lab(x,y,L.st[i][0]);});
+    if(vis.metro)for(const L of LINES)L.p.forEach((p,i)=>{const x=(p.x-user.x)*k,y=(p.z-user.z)*k;if(Math.abs(x)<c&&Math.abs(y)<c)lab(x,y,stName(L,i));});
     if(vis.bus)for(const b of live.buses.values()){if(!b.mesh.visible)continue;const x=(b.x-user.x)*k,y=(b.z-user.z)*k;if(Math.abs(x)<c&&Math.abs(y)<c)lab(x,y,b.name||'');}
   }
-  rc.fillStyle='#fff'; rc.font=`bold ${Math.round(22*S/260*(big?.6:1))}px system-ui`; rc.textAlign='center'; rc.textBaseline='alphabetic'; rc.fillText('N',0,-c+26*S/260*(big?.6:1));
+  rc.fillStyle='#fff'; rc.font=`bold ${Math.round(22*S/260*(big?.6:1))}px system-ui`; rc.textAlign='center'; rc.textBaseline='alphabetic'; rc.fillText(T('dirs')[0],0,-c+26*S/260*(big?.6:1));
   rc.restore();
   rc.fillStyle='#fff'; rc.beginPath(); rc.moveTo(c,c-12*u); rc.lineTo(c-8*u,c+8*u); rc.lineTo(c+8*u,c+8*u); rc.fill();
 }
