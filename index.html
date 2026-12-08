@@ -20,7 +20,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#07090c;color:var(--in
 .row input{flex:1;accent-color:#fff}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .note{font-size:12px;opacity:.7;margin-top:6px}
-#radar{position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 44px);width:130px;height:130px;border-radius:50%;background:var(--glass);pointer-events:none}
+#radar{position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 44px);width:130px;height:130px;border-radius:50%;background:var(--glass);pointer-events:auto;cursor:pointer;z-index:3;transition:all .25s ease}
+#radar.big{top:50%;right:50%;transform:translate(50%,-50%);width:min(92vw,92vh);height:min(92vw,92vh);background:rgba(10,12,16,.9)}
+.filt{display:flex;gap:8px;margin-top:10px}.filt button{flex:1;min-height:44px;padding:8px 6px;font-size:14px;border-radius:12px;background:rgba(255,255,255,.08);color:var(--ink);border:1.5px solid rgba(255,255,255,.25);opacity:.55}
+.filt button[aria-pressed=true]{opacity:1;border-color:currentColor;background:rgba(255,255,255,.16)}
 #start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;padding:28px;gap:14px;background:radial-gradient(120% 80% at 50% 100%,#1b0d10 0%,#07090c 60%);z-index:5}
 #start h1{font-size:40px;line-height:1.02;margin:0 0 4px}
 #start p{margin:0;opacity:.85;max-width:34ch}
@@ -60,6 +63,7 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
   <div class="card">
     <div class="big" id="under">Finding the nearest line…</div>
     <div id="near" style="font-size:14px;margin-top:4px;opacity:.9"></div>
+    <div class="filt"><button id="fMetro" aria-pressed="true" style="color:#ff8a8f">Metro</button><button id="fBus" aria-pressed="true" style="color:#7fb2ff">Buses</button><button id="fLift" aria-pressed="true" style="color:#9cc3ff">Gondolas</button></div>
     <div class="src">Data: <a href="https://transitous.org/sources/">Transitous</a> · <a href="https://github.com/qechris/tbilisi-ar">Contact</a></div>
   </div>
 </div>
@@ -234,6 +238,15 @@ addEventListener('pointerup',()=>drag=null);
 
 // ---------- START ----------
 const $=id=>document.getElementById(id), err=$('err');
+// ---------- FILTERS + MAP ----------
+const vis={metro:true,bus:true,lift:true};
+try{Object.assign(vis,JSON.parse(localStorage.getItem('tbx-show')||'{}'));}catch(e){}
+for(const [id,key] of [['fMetro','metro'],['fBus','bus'],['fLift','lift']]){
+  const b=$(id); b.setAttribute('aria-pressed',String(vis[key]));
+  b.onclick=()=>{vis[key]=!vis[key]; b.setAttribute('aria-pressed',String(vis[key])); try{localStorage.setItem('tbx-show',JSON.stringify(vis));}catch(e){}};
+}
+$('radar').onclick=()=>$('radar').classList.toggle('big');
+
 function show(){['top','bot','radar'].forEach(i=>$(i).classList.remove('hide'));$('start').classList.add('hide');}
 async function startAR(){
   err.textContent='';
@@ -308,7 +321,7 @@ function busUpdate(now){
   const seen=new Set();
   for(const {g,p} of current('bus',now)){
     seen.add(g.trip); let b=live.buses.get(g.trip);
-    if(!b){b={mesh:busMesh({name:g.name,color:/^#[0-9a-f]{6}$/i.test(g.color)?g.color:'#3d8bfd'}),x:p.x,z:p.z,route:{color:g.color}};live.buses.set(g.trip,b);}
+    if(!b){b={mesh:busMesh({name:g.name,color:/^#[0-9a-f]{6}$/i.test(g.color)?g.color:'#3d8bfd'}),x:p.x,z:p.z,route:{color:g.color},name:g.name};live.buses.set(g.trip,b);}
     b.tx=p.x;b.tz=p.z;b.ang=p.ang;b.on=true;
   }
   for(const [k,b] of live.buses)if(!seen.has(k)){if(now-live.polled>5000||!live.segs.some(s=>s.trip===k)){scene.remove(b.mesh);live.buses.delete(k);}else b.on=false;}
@@ -359,9 +372,10 @@ function liftUpdate(now){
   for(const {g,p} of current('lift',now)){
     seen.add(g.trip); const f=Math.max(0,Math.min(1,(now-g.t0)/(g.t1-g.t0)));
     let m=lifts.get(g.trip); if(!m){m=gondolaMesh(ropewayOf(g));lifts.set(g.trip,m);}
-    m.position.set(p.x,LIFT_H(now<g.t0?0:f),p.z); m.rotation.y=p.ang; m.visible=Math.hypot(p.x-user.x,p.z-user.z)<3000;
+    m.position.set(p.x,LIFT_H(now<g.t0?0:f),p.z); m.rotation.y=p.ang; m.visible=vis.lift&&Math.hypot(p.x-user.x,p.z-user.z)<3000;
   }
   for(const [k,m] of lifts)if(!seen.has(k)){scene.remove(m);lifts.delete(k);}
+  for(const l of cables.values())l.visible=vis.lift;
 }
 function metroNow(now){ // Transitous metro segments snapped onto our tunnel lines
   const out=[];
@@ -409,7 +423,7 @@ function busFrame(dt){
   for(const b of live.buses.values()){
     if(b.tx==null||!b.on){b.mesh.visible=false;continue;} b.x+=(b.tx-b.x)*k; b.z+=(b.tz-b.z)*k;
     b.mesh.position.set(b.x,0,b.z); b.mesh.rotation.y=b.ang;
-    const d=Math.hypot(b.x-user.x,b.z-user.z); b.mesh.visible=d<2500;
+    const d=Math.hypot(b.x-user.x,b.z-user.z); b.mesh.visible=d<2500&&vis.bus;
     const lb=b.mesh.userData.lb,s=Math.max(4,d*0.04); lb.scale.set(s*lb.userData.aspect,s,1);
   }
 }
@@ -450,17 +464,25 @@ function hud(sec,heading){
 function radar(heading,allTrains,dt){
   if(radarH==null)radarH=heading; else{const d=((heading-radarH)%360+540)%360-180; radarH=(radarH+d*(1-Math.exp(-dt*4))+360)%360;}
   heading=radarH;
-  const S=260,c=S/2,rng=1500,k=c/rng; rc.clearRect(0,0,S,S);
+  const cvR=$('radar'), big=cvR.classList.contains('big'), px=Math.round(cvR.clientWidth*Math.min(2,devicePixelRatio||1));
+  if(cvR.width!==px){cvR.width=cvR.height=px;}
+  const S=cvR.width,c=S/2,rng=big?3500:1500,k=c/rng,u=S/260*(big?.55:1); rc.clearRect(0,0,S,S);
   rc.save(); rc.translate(c,c); rc.rotate(-heading*Math.PI/180);
-  rc.lineWidth=6; rc.lineCap='round';
-  for(const L of LINES){rc.strokeStyle=L.css; rc.beginPath(); L.p.forEach((p,i)=>{const x=(p.x-user.x)*k,y=(p.z-user.z)*k; i?rc.lineTo(x,y):rc.moveTo(x,y);}); rc.stroke();
-    rc.fillStyle='#fff'; L.p.forEach(p=>{rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,5,0,7);rc.fill();});}
-  rc.fillStyle='#ffd54a'; for(const t of allTrains){const p=atChain(t.L,t.s);rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,7,0,7);rc.fill();}
-  for(const b of live.buses.values()){if(!b.mesh.visible)continue;rc.fillStyle=b.route.color;rc.fillRect((b.x-user.x)*k-5,(b.z-user.z)*k-5,10,10);}
-  rc.fillStyle='#fff'; for(const m of lifts.values()){const x=(m.position.x-user.x)*k,y=(m.position.z-user.z)*k;rc.beginPath();rc.moveTo(x,y-7);rc.lineTo(x+6,y);rc.lineTo(x,y+7);rc.lineTo(x-6,y);rc.fill();}
-  rc.fillStyle='#fff'; rc.font='bold 22px system-ui'; rc.textAlign='center'; rc.fillText('N',0,-c+26);
+  rc.lineWidth=6*u; rc.lineCap='round';
+  if(vis.metro)for(const L of LINES){rc.strokeStyle=L.css; rc.beginPath(); L.p.forEach((p,i)=>{const x=(p.x-user.x)*k,y=(p.z-user.z)*k; i?rc.lineTo(x,y):rc.moveTo(x,y);}); rc.stroke();
+    rc.fillStyle='#fff'; L.p.forEach(p=>{rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,5*u,0,7);rc.fill();});}
+  if(vis.metro){rc.fillStyle='#ffd54a'; for(const t of allTrains){const p=atChain(t.L,t.s);rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,7*u,0,7);rc.fill();}}
+  if(vis.bus)for(const b of live.buses.values()){if(!b.mesh.visible)continue;rc.fillStyle=b.route.color;rc.fillRect((b.x-user.x)*k-5*u,(b.z-user.z)*k-5*u,10*u,10*u);}
+  if(vis.lift){rc.fillStyle='#fff'; for(const m of lifts.values()){const x=(m.position.x-user.x)*k,y=(m.position.z-user.z)*k,q=7*u;rc.beginPath();rc.moveTo(x,y-q);rc.lineTo(x+q*.85,y);rc.lineTo(x,y+q);rc.lineTo(x-q*.85,y);rc.fill();}}
+  if(big){ // labels stay upright while the map turns
+    rc.font=`600 ${Math.round(13*S/400)}px system-ui`; rc.textAlign='left'; rc.textBaseline='middle';
+    const lab=(x,y,t)=>{rc.save();rc.translate(x,y);rc.rotate(heading*Math.PI/180);rc.lineWidth=4*u;rc.strokeStyle='rgba(10,12,16,.9)';rc.strokeText(t,8*u,0);rc.fillStyle='#fff';rc.fillText(t,8*u,0);rc.restore();};
+    if(vis.metro)for(const L of LINES)L.p.forEach((p,i)=>{const x=(p.x-user.x)*k,y=(p.z-user.z)*k;if(Math.abs(x)<c&&Math.abs(y)<c)lab(x,y,L.st[i][0]);});
+    if(vis.bus)for(const b of live.buses.values()){if(!b.mesh.visible)continue;const x=(b.x-user.x)*k,y=(b.z-user.z)*k;if(Math.abs(x)<c&&Math.abs(y)<c)lab(x,y,b.name||'');}
+  }
+  rc.fillStyle='#fff'; rc.font=`bold ${Math.round(22*S/260*(big?.6:1))}px system-ui`; rc.textAlign='center'; rc.textBaseline='alphabetic'; rc.fillText('N',0,-c+26*S/260*(big?.6:1));
   rc.restore();
-  rc.fillStyle='#fff'; rc.beginPath(); rc.moveTo(c,c-12); rc.lineTo(c-8,c+8); rc.lineTo(c+8,c+8); rc.fill();
+  rc.fillStyle='#fff'; rc.beginPath(); rc.moveTo(c,c-12*u); rc.lineTo(c-8*u,c+8*u); rc.lineTo(c+8*u,c+8*u); rc.fill();
 }
 
 // ---------- LOOP ----------
@@ -476,10 +498,10 @@ function loop(){
   const sec=tbilisiSec(Date.now());
   const tnow=Date.now(), metroLive=tnow-live.metroAt<90000;
   const all=metroLive?metroNow(tnow):[]; if(!metroLive)for(const L of LINES)for(const t of trains(L,sec))all.push({...t,L});
-  busUpdate(tnow); liftUpdate(tnow);
+  busUpdate(tnow); liftUpdate(tnow); world.visible=vis.metro;
   const used=new Map();
   for(const t of all){let pool=trainPools.get(t.L); if(!pool)trainPools.set(t.L,pool=[]); const k=used.get(t.L)||0; used.set(t.L,k+1);
-    const m=pool[k]||(pool[k]=trainMesh(t.L)); m.visible=true; const p=atChain(t.L,t.s);
+    const m=pool[k]||(pool[k]=trainMesh(t.L)); m.visible=vis.metro; const p=atChain(t.L,t.s);
     m.position.set(p.x,-t.L.depth*depthMul,p.z); m.rotation.y=p.ang+(t.dir?Math.PI:0);}
   for(const [L,pool] of trainPools)pool.forEach((m,i)=>{if(i>=(used.get(L)||0))m.visible=false;});
   for(const lb of labels){const d=lb.position.distanceTo(cam.position),s=Math.max(8,d*0.045); lb.scale.set(s*lb.userData.aspect,s,1);}
