@@ -30,6 +30,7 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
 .lines{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px;opacity:.9}
 #err{color:#ff8b8b;font-size:14px;min-height:1em}
 .hide{display:none!important}
+.src{font-size:12px;opacity:.75;margin-top:6px}.src a{color:inherit}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -39,10 +40,11 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
 
 <div id="start">
   <h1>Tbilisi Transit<br>X-Ray</h1>
-  <div class="lines"><span><i class="dot" style="background:var(--red)"></i>Akhmeteli–Varketili</span><span><i class="dot" style="background:var(--green)"></i>Saburtalo</span><span><i class="dot" style="background:#3d8bfd"></i>Buses</span></div>
+  <div class="lines"><span><i class="dot" style="background:var(--red)"></i>Akhmeteli–Varketili</span><span><i class="dot" style="background:var(--green)"></i>Saburtalo</span><span><i class="dot" style="background:#3d8bfd"></i>Buses</span><span><i class="dot" style="background:#d23c3c"></i>Gondolas</span></div>
   <button class="go" id="bAR">Start AR</button>
   <button class="ghost" id="bDemo">Demo</button>
   <div id="err"></div>
+  <div class="src">Data: <a href="https://transitous.org/sources/">Transitous and its sources</a> · <a href="https://github.com/qechris/tbilisi-ar">Source code &amp; contact</a></div>
 </div>
 
 <div class="hud top hide" id="top">
@@ -58,6 +60,7 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
   <div class="card">
     <div class="big" id="under">Finding the nearest line…</div>
     <div id="near" style="font-size:14px;margin-top:4px;opacity:.9"></div>
+    <div class="src">Data: <a href="https://transitous.org/sources/">Transitous</a> · <a href="https://github.com/qechris/tbilisi-ar">Contact</a></div>
   </div>
 </div>
 
@@ -257,55 +260,109 @@ function startDemo(){
 $('bAR').onclick=startAR; $('bDemo').onclick=startDemo;
 
 
-// ---------- LIVE: TTC public API (buses + metro arrivals) ----------
-const API='https://transit.ttc.com.ge/pis-gateway/api/v2', KEY='c0a2f304-551a-4d08-b8df-2c53ecd57f9f';
-const live={stops:null,routes:new Map(),buses:new Map(),err:null,busOk:false,metroAt:0,center:null,metroStops:[]};
-const num=(o,...ks)=>{for(const k of ks){if(o&&o[k]!=null&&o[k]!==''&&!isNaN(+o[k]))return +o[k];}return null;};
-const arr=d=>Array.isArray(d)?d:(d&&(d.vehicles||d.positions||d.routes||d.stops||d.arrivalTimes||d.data||d.items))||[];
-const idOf=v=>String(v??'').replace(/^\d+:/,'');
-async function api(path,params={}){
-  const u=new URL(API+path); u.searchParams.set('locale','en');
-  for(const k in params)u.searchParams.set(k,params[k]);
-  let r; try{r=await fetch(u,{headers:{'X-Api-Key':KEY}});}catch(e){live.err='blocked';throw e;}
+// ---------- LIVE: Transitous (open MOTIS API over TTC's GTFS + bus positions) ----------
+// Usage policy: https://transitous.org/api/  Sources: https://transitous.org/sources/
+const TX='https://api.transitous.org/api/v6';
+const live={buses:new Map(),segs:[],err:null,metroAt:0,next:null,nextFor:null,polled:0};
+async function tx(path,params){
+  const u=new URL(TX+path); for(const k in params)u.searchParams.set(k,params[k]);
+  let r; try{r=await fetch(u);}catch(e){live.err='blocked';throw e;}
   if(!r.ok){live.err='HTTP '+r.status;throw new Error(live.err);}
   live.err=null; return r.json();
 }
-async function loadStops(){
-  if(live.stops)return;
-  live.stops=arr(await api('/stops')).map(s=>({code:idOf(s.code??s.id),name:s.name||'',lat:num(s,'lat','latitude'),lon:num(s,'lon','lng','longitude'),mode:String(s.vehicleMode||s.mode||'BUS').toUpperCase()})).filter(s=>s.lat!=null&&s.lon!=null);
-  live.metroStops=live.stops.filter(s=>s.mode==='SUBWAY').map(s=>({...s,...enu(s.lat,s.lon)}));
+const userLL=()=>({lat:origin.lat-user.z/110540,lon:origin.lon+user.x/(Math.cos(origin.lat*Math.PI/180)*111320)});
+function decode(str){ // Google polyline, precision 5
+  const out=[]; let i=0,lat=0,lon=0;
+  while(i<str.length){for(const k of [0,1]){let b,sh=0,r=0;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5;}while(b>=32);const d=(r&1)?~(r>>1):(r>>1);if(k)lon+=d;else lat+=d;}out.push(enu(lat/1e5,lon/1e5));}
+  return out;
 }
-async function refreshRoutes(){ // routes serving stops near the user
-  const near=live.stops.filter(s=>s.mode==='BUS').map(s=>({s,d:Math.hypot(enu(s.lat,s.lon).x-user.x,enu(s.lat,s.lon).z-user.z)}))
-    .filter(o=>o.d<500).sort((a,b)=>a.d-b.d).slice(0,6);
-  const next=new Map();
-  for(const {s} of near){
-    try{for(const r of arr(await api(`/stops/1:${s.code}/routes`))){
-      const id=idOf(r.id??r.shortName); if(!id||next.has(id))continue;
-      let c=String(r.color||'3d8bfd'); if(c[0]!=='#')c='#'+c;
-      next.set(id,{id,name:String(r.shortName??id),color:/^#[0-9a-f]{6}$/i.test(c)?c:'#3d8bfd'});
-    }}catch(e){}
-    if(next.size>=12)break;
-  }
-  live.routes=next; live.center={x:user.x,z:user.z};
+const BUSM=['BUS','COACH','TRANSIT'], METROM=['SUBWAY','METRO','SUBURBAN'], LIFTM=['AERIAL_LIFT','AREAL_LIFT','CABLE_CAR'];
+async function pollTrips(){
+  const {lat,lon}=userLL(), now=Date.now();
+  const list=await tx('/map/trips',{zoom:15,precision:5,min:`${(lat-.02).toFixed(5)},${(lon-.027).toFixed(5)}`,max:`${(lat+.02).toFixed(5)},${(lon+.027).toFixed(5)}`,
+    startTime:new Date(now).toISOString(),endTime:new Date(now+120000).toISOString(),language:'en'});
+  live.segs=(Array.isArray(list)?list:[]).map(g=>{
+    const pts=g.polyline?decode(g.polyline):[enu(g.from.lat,g.from.lon),enu(g.to.lat,g.to.lon)]; if(pts.length<2)return null;
+    const cum=[0]; for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z));
+    const t=(g.trips&&g.trips[0])||{}; const mode=String(g.mode||'');
+    return {kind:METROM.includes(mode)?'metro':BUSM.includes(mode)?'bus':LIFTM.includes(mode)?'lift':null,trip:t.tripId||Math.random()+'',name:t.routeShortName||t.displayName||'',
+      color:g.routeColor?'#'+String(g.routeColor).replace('#',''):'#3d8bfd',t0:Date.parse(g.departure),t1:Date.parse(g.arrival),pts,cum,rt:!!g.realTime};
+  }).filter(g=>g&&g.kind&&g.t1>g.t0);
+  live.polled=now; if(live.segs.some(g=>g.kind==='metro'))live.metroAt=now;
 }
-async function pollBuses(){
-  const seen=new Set(); let ok=false;
-  for(const r of live.routes.values())for(const fwd of [true,false]){
-    try{
-      arr(await api(`/routes/1:${r.id}/positions`,{forward:fwd})).forEach((v,i)=>{
-        const lat=num(v,'lat','latitude'),lon=num(v,'lon','lng','longitude'); if(lat==null||lon==null)return;
-        const key=r.id+(fwd?'f':'b')+(v.vehicleId??v.id??v.busId??i); seen.add(key); ok=true;
-        const p=enu(lat,lon); let b=live.buses.get(key);
-        if(!b){b={mesh:busMesh(r),x:p.x,z:p.z,ang:0,route:r};live.buses.set(key,b);}
-        const h=num(v,'heading','bearing','azimuth');
-        b.ang=h!=null?Math.PI-h*Math.PI/180:(Math.hypot(p.x-b.tx,p.z-b.tz)>3?Math.atan2(p.x-b.tx,p.z-b.tz):b.ang);
-        b.tx=p.x;b.tz=p.z;
-      });
-    }catch(e){}
+function along(g,now){ // position on a segment at time now
+  const f=Math.max(0,Math.min(1,(now-g.t0)/(g.t1-g.t0))), d=f*g.cum[g.cum.length-1];
+  let i=1; while(i<g.cum.length-1&&g.cum[i]<d)i++;
+  const a=g.pts[i-1],b=g.pts[i],k=(d-g.cum[i-1])/((g.cum[i]-g.cum[i-1])||1);
+  return {x:a.x+(b.x-a.x)*k,z:a.z+(b.z-a.z)*k,ang:Math.atan2(b.x-a.x,b.z-a.z)};
+}
+function current(kind,now){ // one position per trip: the running segment, else waiting at the next one's start
+  const byTrip=new Map();
+  for(const g of live.segs){ if(g.kind!==kind)continue;
+    const cur=byTrip.get(g.trip), run=now>=g.t0&&now<=g.t1, soon=g.t0>now&&g.t0-now<90000;
+    if(run)byTrip.set(g.trip,{g,run:true}); else if(soon&&(!cur||(!cur.run&&g.t0<cur.g.t0)))byTrip.set(g.trip,{g,run:false});
   }
-  for(const [k,b] of live.buses)if(!seen.has(k)){scene.remove(b.mesh);live.buses.delete(k);}
-  live.busOk=ok;
+  return [...byTrip.values()].map(({g,run})=>({g,p:run?along(g,now):{x:g.pts[0].x,z:g.pts[0].z,ang:Math.atan2(g.pts[1].x-g.pts[0].x,g.pts[1].z-g.pts[0].z)}}));
+}
+function busUpdate(now){
+  const seen=new Set();
+  for(const {g,p} of current('bus',now)){
+    seen.add(g.trip); let b=live.buses.get(g.trip);
+    if(!b){b={mesh:busMesh({name:g.name,color:/^#[0-9a-f]{6}$/i.test(g.color)?g.color:'#3d8bfd'}),x:p.x,z:p.z,route:{color:g.color}};live.buses.set(g.trip,b);}
+    b.tx=p.x;b.tz=p.z;b.ang=p.ang;b.on=true;
+  }
+  for(const [k,b] of live.buses)if(!seen.has(k)){if(now-live.polled>5000||!live.segs.some(s=>s.trip===k)){scene.remove(b.mesh);live.buses.delete(k);}else b.on=false;}
+}
+// Gondolas: schedule-based cabins on a cable. No elevation data, so the cable is drawn as a sagging arc above street level.
+const lifts=new Map(), cables=new Map();
+const LIFT_H=(f)=>22+Math.sin(Math.PI*f)*18;
+function gondolaMesh(color){
+  const g=new THREE.Group(), c=new THREE.Color(color);
+  const shell=mat('gs'+color,{color:c,emissive:c,emissiveIntensity:.45}), glass=mat('gg',{color:0x1a2633,emissive:0x8fb3d9,emissiveIntensity:.35}), metal=mat('gm',{color:0x9aa0a6});
+  part(g,box(2.4,2.5,2.4),shell,0,-3.2,0);
+  part(g,box(2.46,1.1,2.1),glass,0,-2.8,0); part(g,box(2.1,1.1,2.46),glass,0,-2.8,0);
+  part(g,box(2.6,.25,2.6),metal,0,-1.85,0);
+  part(g,box(.15,1.7,.15),metal,0,-.9,0);
+  part(g,box(.5,.3,1.2),metal,0,0,0);
+  scene.add(g); return g;
+}
+function liftUpdate(now){
+  const seen=new Set();
+  for(const g of live.segs){ if(g.kind!=='lift')continue;
+    const key=Math.round(g.pts[0].x)+','+Math.round(g.pts[0].z)+'>'+Math.round(g.pts[g.pts.length-1].x)+','+Math.round(g.pts[g.pts.length-1].z);
+    if(!cables.has(key)){
+      const pts=[]; for(let i=0;i<=24;i++){const f=i/24,q=along({...g,t0:0,t1:1},f);pts.push(new THREE.Vector3(q.x,LIFT_H(f)+.1,q.z));}
+      const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xdddddd}));
+      scene.add(line); cables.set(key,line);
+    }
+  }
+  for(const {g,p} of current('lift',now)){
+    seen.add(g.trip); const f=Math.max(0,Math.min(1,(now-g.t0)/(g.t1-g.t0)));
+    let m=lifts.get(g.trip); if(!m){m=gondolaMesh(/^#[0-9a-f]{6}$/i.test(g.color)?g.color:'#d23c3c');lifts.set(g.trip,m);}
+    m.position.set(p.x,LIFT_H(now<g.t0?0:f),p.z); m.rotation.y=p.ang; m.visible=Math.hypot(p.x-user.x,p.z-user.z)<3000;
+  }
+  for(const [k,m] of lifts)if(!seen.has(k)){scene.remove(m);lifts.delete(k);}
+}
+function metroNow(now){ // Transitous metro segments snapped onto our tunnel lines
+  const out=[];
+  for(const {g,p} of current('metro',now)){
+    let best=null; for(const L of LINES){const n=nearestOnLine(L,p.x,p.z); if(n.d<300&&(!best||n.d<best.d))best={...n,L};}
+    if(!best)continue;
+    const a=nearestOnLine(best.L,g.pts[0].x,g.pts[0].z).s, e=nearestOnLine(best.L,g.pts[g.pts.length-1].x,g.pts[g.pts.length-1].z).s;
+    out.push({L:best.L,s:best.s,dir:e<a?1:0});
+  }
+  return out;
+}
+async function pollNext(){ // departures at the nearest metro station
+  let ns=null; for(const L of LINES)L.st.forEach((st,i)=>{const d=Math.hypot(L.p[i].x-user.x,L.p[i].z-user.z);if(!ns||d<ns.d)ns={d,st};});
+  const r=await tx('/stoptimes',{center:`${ns.st[1]},${ns.st[2]}`,radius:200,mode:'SUBWAY',n:6,language:'en'});
+  live.next=(r.stopTimes||[]).map(t=>({at:Date.parse(t.place&&(t.place.departure||t.place.arrival)),to:t.headsign||(t.tripTo&&t.tripTo.name)||'',rt:!!t.realTime})).filter(t=>t.at);
+  live.nextFor=ns.st[0];
+}
+function liveStart(){
+  const trips=async()=>{try{await pollTrips();}catch(e){} setTimeout(trips,30000);};
+  const next=async()=>{try{await pollNext();}catch(e){} setTimeout(next,60000);};
+  trips(); next();
 }
 // Bus: 12 m low-floor city bus, white with route-colour band and route number signs.
 function busMesh(r){
@@ -328,48 +385,13 @@ function busMesh(r){
   const lb=label(r.name,r.color); lb.position.y=6.5; g.add(lb); g.userData.lb=lb; scene.add(g); return g;
 }
 function busFrame(dt){
-  const k=1-Math.exp(-dt*1.5);
+  const k=1-Math.exp(-dt*4);
   for(const b of live.buses.values()){
-    if(b.tx==null)continue; b.x+=(b.tx-b.x)*k; b.z+=(b.tz-b.z)*k;
+    if(b.tx==null||!b.on){b.mesh.visible=false;continue;} b.x+=(b.tx-b.x)*k; b.z+=(b.tz-b.z)*k;
     b.mesh.position.set(b.x,0,b.z); b.mesh.rotation.y=b.ang;
     const d=Math.hypot(b.x-user.x,b.z-user.z); b.mesh.visible=d<2500;
     const lb=b.mesh.userData.lb,s=Math.max(4,d*0.04); lb.scale.set(s*lb.userData.aspect,s,1);
   }
-}
-// metro: station arrival times -> shift timetable trains to match
-const TERM=[[ ['varketili'],['akhmeteli','theatre','teatri'] ],[ ['state university','universiteti','university'],['station square','sadguris','vagzlis'] ]];
-function lineDirFor(head){
-  const h=String(head||'').toLowerCase();
-  for(let li=0;li<2;li++)for(const dir of [0,1])if(TERM[li][dir].some(t=>h.includes(t)))return {L:LINES[li],dir};
-  return null;
-}
-async function pollMetro(){
-  const ms=live.metroStops.map(s=>({s,d:Math.hypot(s.x-user.x,s.z-user.z)})).sort((a,b)=>a.d-b.d).slice(0,2);
-  const sec=tbilisiSec(Date.now());
-  for(const {s} of ms){
-    let list; try{list=arr(await api(`/stops/1:${s.code}/arrival-times`));}catch(e){continue;}
-    for(const a of list){
-      const m=num(a,'realtimeArrivalMinutes','arrivalMinutes','arrivalTime','scheduledArrivalMinutes'); if(m==null||m>20)continue;
-      const ld=lineDirFor(a.headsign??a.destination??a.destinationStopName??a.longName); if(!ld)continue;
-      const {L,dir}=ld; let i=0,bd=1e9; L.p.forEach((p,j)=>{const d=Math.hypot(p.x-s.x,p.z-s.z);if(d<bd){bd=d;i=j;}}); if(bd>500)continue;
-      const eff=L.len/L.trip, cur=L.c[i]+(dir?1:-1)*m*60*eff; if(cur<0||cur>L.len)continue;
-      let best=null; for(const t of trains(L,sec,true))if(t.dir===dir&&(!best||Math.abs(t.s-cur)<Math.abs(best.s-cur)))best=t;
-      if(!best)continue;
-      L.shift=L.shift||[0,0]; L.shift[dir]+=((cur-best.s)-L.shift[dir])*0.5; live.metroAt=Date.now();
-    }
-  }
-}
-async function liveStart(){
-  try{await loadStops();}catch(e){return;}
-  const tick=async()=>{
-    try{
-      if(!live.center||Math.hypot(user.x-live.center.x,user.z-live.center.z)>300)await refreshRoutes();
-      await pollBuses();
-    }catch(e){}
-    setTimeout(tick,10000);
-  };
-  const mtick=async()=>{try{await pollMetro();}catch(e){} setTimeout(mtick,30000);};
-  tick(); mtick();
 }
 
 // ---------- HUD ----------
@@ -386,9 +408,11 @@ function hud(sec,heading){
   $('cHead').textContent=demo?`Facing ${compass(heading)}`:(haveAbs?`Facing ${compass(heading)} ${Math.round(heading)}°`:'Compass …');
   // nearest station
   let ns=null; for(const L of LINES)L.p.forEach((p,i)=>{const d=Math.hypot(p.x-user.x,p.z-user.z); if(!ns||d<ns.d)ns={d,n:L.st[i][0],L,b:bearing(p.x-user.x,p.z-user.z)};});
-  $('cBus').textContent=live.err==='blocked'?'Buses: feed blocked':live.err?'Buses: '+live.err:live.busOk?`Buses live · ${live.buses.size}`:live.stops?'Buses: none near':'Buses …';
-  $('cMetro').textContent=Date.now()-live.metroAt<120000?'Metro: live-adjusted':'Metro: timetable';
-  $('near').innerHTML=`Nearest station: <b>${ns.n}</b>, ${fmtD(ns.d)} ${compass(ns.b)}`;
+  $('cBus').textContent=live.err==='blocked'?'Buses: feed blocked':live.err?'Buses: '+live.err:!live.polled?'Buses …':live.buses.size?`Buses live · ${live.buses.size}`:'Buses: none near';
+  $('cMetro').textContent=Date.now()-live.metroAt<90000?'Metro: TTC timetable':'Metro: estimated';
+  const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'), nowMs=Date.now();
+  const deps=(live.nextFor===ns.n&&live.next||[]).filter(t=>t.at>nowMs-30000).slice(0,2).map(t=>{const m=Math.max(0,Math.round((t.at-nowMs)/60000));return `${m?m+' min':'now'} → ${esc(t.to)}`;});
+  $('near').innerHTML=`Nearest station: <b>${esc(ns.n)}</b>, ${fmtD(ns.d)} ${compass(ns.b)}`+(deps.length?`<br>Next: ${deps.join(' · ')}`:'');
   // next train under you
   let best=null;
   for(const L of LINES){const n=nearestOnLine(L,user.x,user.z); if(!best||n.d<best.d)best={...n,L};}
@@ -412,7 +436,8 @@ function radar(heading,allTrains,dt){
   for(const L of LINES){rc.strokeStyle=L.css; rc.beginPath(); L.p.forEach((p,i)=>{const x=(p.x-user.x)*k,y=(p.z-user.z)*k; i?rc.lineTo(x,y):rc.moveTo(x,y);}); rc.stroke();
     rc.fillStyle='#fff'; L.p.forEach(p=>{rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,5,0,7);rc.fill();});}
   rc.fillStyle='#ffd54a'; for(const t of allTrains){const p=atChain(t.L,t.s);rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,7,0,7);rc.fill();}
-  for(const b of live.buses.values()){rc.fillStyle=b.route.color;rc.fillRect((b.x-user.x)*k-5,(b.z-user.z)*k-5,10,10);}
+  for(const b of live.buses.values()){if(!b.mesh.visible)continue;rc.fillStyle=b.route.color;rc.fillRect((b.x-user.x)*k-5,(b.z-user.z)*k-5,10,10);}
+  rc.fillStyle='#fff'; for(const m of lifts.values()){const x=(m.position.x-user.x)*k,y=(m.position.z-user.z)*k;rc.beginPath();rc.moveTo(x,y-7);rc.lineTo(x+6,y);rc.lineTo(x,y+7);rc.lineTo(x-6,y);rc.fill();}
   rc.fillStyle='#fff'; rc.font='bold 22px system-ui'; rc.textAlign='center'; rc.fillText('N',0,-c+26);
   rc.restore();
   rc.fillStyle='#fff'; rc.beginPath(); rc.moveTo(c,c-12); rc.lineTo(c-8,c+8); rc.lineTo(c+8,c+8); rc.fill();
@@ -429,7 +454,9 @@ function loop(){
   else if(devQ){cam.quaternion.slerp(targetQ,.25);}
   const ring=world.getObjectByName('ring'); if(ring)ring.position.set(user.x,0,user.z);
   const sec=tbilisiSec(Date.now());
-  const all=[]; for(const L of LINES)for(const t of trains(L,sec))all.push({...t,L});
+  const tnow=Date.now(), metroLive=tnow-live.metroAt<90000;
+  const all=metroLive?metroNow(tnow):[]; if(!metroLive)for(const L of LINES)for(const t of trains(L,sec))all.push({...t,L});
+  busUpdate(tnow); liftUpdate(tnow);
   const used=new Map();
   for(const t of all){let pool=trainPools.get(t.L); if(!pool)trainPools.set(t.L,pool=[]); const k=used.get(t.L)||0; used.set(t.L,k+1);
     const m=pool[k]||(pool[k]=trainMesh(t.L)); m.visible=true; const p=atChain(t.L,t.s);
