@@ -40,7 +40,7 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
 
 <div id="start">
   <h1>Tbilisi Transit<br>X-Ray</h1>
-  <div class="lines"><span><i class="dot" style="background:var(--red)"></i>Akhmeteli–Varketili</span><span><i class="dot" style="background:var(--green)"></i>Saburtalo</span><span><i class="dot" style="background:#3d8bfd"></i>Buses</span><span><i class="dot" style="background:#d23c3c"></i>Gondolas</span></div>
+  <div class="lines"><span><i class="dot" style="background:var(--red)"></i>Akhmeteli–Varketili</span><span><i class="dot" style="background:var(--green)"></i>Saburtalo</span><span><i class="dot" style="background:#3d8bfd"></i>Buses</span><span><i class="dot" style="background:#2f6fd0"></i>Gondolas</span></div>
   <button class="go" id="bAR">Start AR</button>
   <button class="ghost" id="bDemo">Demo</button>
   <div id="err"></div>
@@ -316,14 +316,34 @@ function busUpdate(now){
 // Gondolas: schedule-based cabins on a cable. No elevation data, so the cable is drawn as a sagging arc above street level.
 const lifts=new Map(), cables=new Map();
 const LIFT_H=(f)=>22+Math.sin(Math.PI*f)*18;
-function gondolaMesh(color){
-  const g=new THREE.Group(), c=new THREE.Color(color);
-  const shell=mat('gs'+color,{color:c,emissive:c,emissiveIntensity:.45}), glass=mat('gg',{color:0x1a2633,emissive:0x8fb3d9,emissiveIntensity:.35}), metal=mat('gm',{color:0x9aa0a6});
-  part(g,box(2.4,2.5,2.4),shell,0,-3.2,0);
-  part(g,box(2.46,1.1,2.1),glass,0,-2.8,0); part(g,box(2.1,1.1,2.46),glass,0,-2.8,0);
-  part(g,box(2.6,.25,2.6),metal,0,-1.85,0);
-  part(g,box(.15,1.7,.15),metal,0,-.9,0);
-  part(g,box(.5,.3,1.2),metal,0,0,0);
+// Real cabins per ropeway, matched by name, else by location of the lower station.
+const ROPEWAYS=[
+  {id:'rike',words:['narikala','rike'],at:[41.692,44.8116]},        // Leitner GD8 2012: small modern glass gondolas
+  {id:'turtle',words:['turtle','kus tba','vake'],at:[41.7093,44.7496]}, // 1965-design blue aerial-tram cabins
+  {id:'bagebi',words:['bagebi','university','maglivi'],at:null},     // 40-person aerial tram, livery unknown
+];
+function ropewayOf(g){
+  const n=(g.name||'').toLowerCase(); let r=ROPEWAYS.find(r=>r.words.some(w=>n.includes(w))); if(r)return r.id;
+  for(const r of ROPEWAYS){if(!r.at)continue;const p=enu(r.at[0],r.at[1]);if(g.pts.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<600))return r.id;}
+  return 'other';
+}
+function gondolaMesh(kind){
+  const g=new THREE.Group(), metal=mat('gm',{color:0xa9afb5}), glass=mat('gg',{color:0x1a2633,emissive:0x8fb3d9,emissiveIntensity:.35}),
+        hang=(h)=>{part(g,box(.15,h,.15),metal,0,-h/2,0);part(g,box(.5,.3,1.2),metal,0,0,0);};
+  if(kind==='rike'){ // glass gondola: thin silver frame, mostly window
+    const frame=mat('gr',{color:0xd7dadd,emissive:0x2d3034,emissiveIntensity:.5});
+    hang(1.6); part(g,box(2.1,.3,2.1),frame,0,-1.75,0); part(g,box(2.1,.35,2.1),frame,0,-4.1,0);
+    part(g,box(2.0,2.0,2.0),glass,0,-2.9,0);
+    for(const x of [-1,1])for(const z of [-1,1])part(g,box(.12,2.3,.12),frame,x,-2.9,z);
+  }else if(kind==='turtle'){ // blue Soviet-era tram cabin with window band
+    const blue=mat('gb',{color:0x2f6fd0,emissive:0x163a73,emissiveIntensity:.6}), white=mat('gw',{color:0xeeeeea});
+    hang(1.4); part(g,box(2.6,2.6,3.2),blue,0,-3.1,0); part(g,box(2.66,1.0,3.0),glass,0,-2.7,0);
+    part(g,box(2.7,.3,3.3),white,0,-1.7,0); part(g,box(2.7,.25,3.3),white,0,-4.45,0);
+  }else{ // larger aerial-tram cabin (Bagebi 40-person) or unknown: neutral white/grey
+    const white=mat('gx',{color:0xe9eaec,emissive:0x2a2c2f,emissiveIntensity:.5});
+    const big=kind==='bagebi'; const L=big?5:2.6;
+    hang(1.4); part(g,box(2.8,2.7,L),white,0,-3.1,0); part(g,box(2.86,1.0,L-.4),glass,0,-2.7,0); part(g,box(2.9,.3,L+.1),metal,0,-1.7,0);
+  }
   scene.add(g); return g;
 }
 function liftUpdate(now){
@@ -338,7 +358,7 @@ function liftUpdate(now){
   }
   for(const {g,p} of current('lift',now)){
     seen.add(g.trip); const f=Math.max(0,Math.min(1,(now-g.t0)/(g.t1-g.t0)));
-    let m=lifts.get(g.trip); if(!m){m=gondolaMesh(/^#[0-9a-f]{6}$/i.test(g.color)?g.color:'#d23c3c');lifts.set(g.trip,m);}
+    let m=lifts.get(g.trip); if(!m){m=gondolaMesh(ropewayOf(g));lifts.set(g.trip,m);}
     m.position.set(p.x,LIFT_H(now<g.t0?0:f),p.z); m.rotation.y=p.ang; m.visible=Math.hypot(p.x-user.x,p.z-user.z)<3000;
   }
   for(const [k,m] of lifts)if(!seen.has(k)){scene.remove(m);lifts.delete(k);}
