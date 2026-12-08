@@ -21,6 +21,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#07090c;color:var(--in
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .note{font-size:12px;opacity:.7;margin-top:6px}
 #radar{position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 44px);width:130px;height:130px;border-radius:50%;background:var(--glass);pointer-events:auto;cursor:pointer;z-index:3;transition:all .25s ease}
+#radar{touch-action:none}
 #radar.big{top:50%;right:50%;transform:translate(50%,-50%);width:min(92vw,92vh);height:min(92vw,92vh);background:rgba(10,12,16,.9)}
 .filt{display:flex;gap:8px;margin-top:10px}.filt button{flex:1;min-height:44px;padding:8px 6px;font-size:14px;border-radius:12px;background:rgba(255,255,255,.08);color:var(--ink);border:1.5px solid rgba(255,255,255,.25);opacity:.55}
 .filt button[aria-pressed=true]{opacity:1;border-color:currentColor;background:rgba(255,255,255,.16)}
@@ -43,7 +44,7 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
 
 <div id="start">
   <h1>Tbilisi Transit<br>X-Ray</h1>
-  <div class="lines"><span><i class="dot" style="background:var(--red)"></i>Akhmeteli–Varketili</span><span><i class="dot" style="background:var(--green)"></i>Saburtalo</span><span><i class="dot" style="background:#3d8bfd"></i>Buses</span><span><i class="dot" style="background:#2f6fd0"></i>Gondolas</span></div>
+  <div class="lines"><span><i class="dot" style="background:var(--red)"></i>Akhmeteli–Varketili</span><span><i class="dot" style="background:var(--green)"></i>Saburtalo</span><span><i class="dot" style="background:#3d8bfd"></i>Buses</span><span><i class="dot" style="background:#f5b800"></i>Gondolas</span></div>
   <button class="go" id="bAR">Start AR</button>
   <button class="ghost" id="bDemo">Demo</button>
   <div id="err"></div>
@@ -63,7 +64,7 @@ button{font:inherit;font-weight:650;border:0;border-radius:14px;padding:15px 18p
   <div class="card">
     <div class="big" id="under">Finding the nearest line…</div>
     <div id="near" style="font-size:14px;margin-top:4px;opacity:.9"></div>
-    <div class="filt"><button id="fMetro" aria-pressed="true" style="color:#ff8a8f">Metro</button><button id="fBus" aria-pressed="true" style="color:#7fb2ff">Buses</button><button id="fLift" aria-pressed="true" style="color:#9cc3ff">Gondolas</button></div>
+    <div class="filt"><button id="fMetro" aria-pressed="true" style="color:#ff8a8f">Metro</button><button id="fBus" aria-pressed="true" style="color:#7fb2ff">Buses</button><button id="fLift" aria-pressed="true" style="color:#f5c400">Gondolas</button></div>
     <div class="src">Data: <a href="https://transitous.org/sources/">Transitous</a> · <a href="https://github.com/qechris/tbilisi-ar">Contact</a></div>
   </div>
 </div>
@@ -245,7 +246,17 @@ for(const [id,key] of [['fMetro','metro'],['fBus','bus'],['fLift','lift']]){
   const b=$(id); b.setAttribute('aria-pressed',String(vis[key]));
   b.onclick=()=>{vis[key]=!vis[key]; b.setAttribute('aria-pressed',String(vis[key])); try{localStorage.setItem('tbx-show',JSON.stringify(vis));}catch(e){}};
 }
-$('radar').onclick=()=>$('radar').classList.toggle('big');
+let mapRange=3500; const ptr=new Map(); let pinch0=null, tapOK=false;
+const rEl=$('radar');
+rEl.addEventListener('pointerdown',e=>{rEl.setPointerCapture(e.pointerId); ptr.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY});
+  tapOK=ptr.size===1; if(ptr.size===2&&rEl.classList.contains('big')){const [a,b]=[...ptr.values()]; pinch0={d:Math.hypot(a.x-b.x,a.y-b.y),r:mapRange};}});
+rEl.addEventListener('pointermove',e=>{const q=ptr.get(e.pointerId); if(!q)return; q.x=e.clientX;q.y=e.clientY;
+  if(Math.hypot(q.x-q.sx,q.y-q.sy)>10)tapOK=false;
+  if(pinch0&&ptr.size===2){const [a,b]=[...ptr.values()]; const d=Math.hypot(a.x-b.x,a.y-b.y)||1; mapRange=Math.max(400,Math.min(15000,pinch0.r*pinch0.d/d));}});
+const pEnd=e=>{ptr.delete(e.pointerId); if(ptr.size<2){if(pinch0)tapOK=false; pinch0=null;}
+  if(ptr.size===0&&tapOK&&e.type==='pointerup')rEl.classList.toggle('big');};
+rEl.addEventListener('pointerup',pEnd); rEl.addEventListener('pointercancel',pEnd);
+rEl.addEventListener('wheel',e=>{if(!rEl.classList.contains('big'))return; e.preventDefault(); mapRange=Math.max(400,Math.min(15000,mapRange*Math.exp(e.deltaY*.002)));},{passive:false});
 
 function show(){['top','bot','radar'].forEach(i=>$(i).classList.remove('hide'));$('start').classList.add('hide');}
 async function startAR(){
@@ -466,14 +477,14 @@ function radar(heading,allTrains,dt){
   heading=radarH;
   const cvR=$('radar'), big=cvR.classList.contains('big'), px=Math.round(cvR.clientWidth*Math.min(2,devicePixelRatio||1));
   if(cvR.width!==px){cvR.width=cvR.height=px;}
-  const S=cvR.width,c=S/2,rng=big?3500:1500,k=c/rng,u=S/260*(big?.55:1); rc.clearRect(0,0,S,S);
+  const S=cvR.width,c=S/2,rng=big?mapRange:1500,k=c/rng,u=S/260*(big?.55:1); rc.clearRect(0,0,S,S);
   rc.save(); rc.translate(c,c); rc.rotate(-heading*Math.PI/180);
   rc.lineWidth=6*u; rc.lineCap='round';
   if(vis.metro)for(const L of LINES){rc.strokeStyle=L.css; rc.beginPath(); L.p.forEach((p,i)=>{const x=(p.x-user.x)*k,y=(p.z-user.z)*k; i?rc.lineTo(x,y):rc.moveTo(x,y);}); rc.stroke();
     rc.fillStyle='#fff'; L.p.forEach(p=>{rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,5*u,0,7);rc.fill();});}
-  if(vis.metro){rc.fillStyle='#ffd54a'; for(const t of allTrains){const p=atChain(t.L,t.s);rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,7*u,0,7);rc.fill();}}
+  if(vis.metro){rc.fillStyle='#fff'; for(const t of allTrains){const p=atChain(t.L,t.s);rc.beginPath();rc.arc((p.x-user.x)*k,(p.z-user.z)*k,7*u,0,7);rc.fill();rc.lineWidth=3*u;rc.strokeStyle=t.L.css;rc.stroke();}}
   if(vis.bus)for(const b of live.buses.values()){if(!b.mesh.visible)continue;rc.fillStyle=b.route.color;rc.fillRect((b.x-user.x)*k-5*u,(b.z-user.z)*k-5*u,10*u,10*u);}
-  if(vis.lift){rc.fillStyle='#fff'; for(const m of lifts.values()){const x=(m.position.x-user.x)*k,y=(m.position.z-user.z)*k,q=7*u;rc.beginPath();rc.moveTo(x,y-q);rc.lineTo(x+q*.85,y);rc.lineTo(x,y+q);rc.lineTo(x-q*.85,y);rc.fill();}}
+  if(vis.lift){rc.fillStyle='#f5b800'; for(const m of lifts.values()){const x=(m.position.x-user.x)*k,y=(m.position.z-user.z)*k,q=7*u;rc.beginPath();rc.moveTo(x,y-q);rc.lineTo(x+q*.85,y);rc.lineTo(x,y+q);rc.lineTo(x-q*.85,y);rc.fill();}}
   if(big){ // labels stay upright while the map turns
     rc.font=`600 ${Math.round(13*S/400)}px system-ui`; rc.textAlign='left'; rc.textBaseline='middle';
     const lab=(x,y,t)=>{rc.save();rc.translate(x,y);rc.rotate(heading*Math.PI/180);rc.lineWidth=4*u;rc.strokeStyle='rgba(10,12,16,.9)';rc.strokeText(t,8*u,0);rc.fillStyle='#fff';rc.fillText(t,8*u,0);rc.restore();};
